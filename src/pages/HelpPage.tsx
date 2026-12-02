@@ -100,7 +100,14 @@ function getAuthorSteps(language: Language): StepItem[] {
       ],
     },
     {
-      parts: [{ text: translate(language, 'panel.help.steps.step8') }],
+      parts: [
+        { text: translate(language, 'panel.help.steps.step8.part1') },
+        {
+          text: translate(language, 'panel.help.steps.step8.link'),
+          href: docsUrl(language, 'authors/students/'),
+        },
+        { text: translate(language, 'panel.help.steps.dot') },
+      ],
     },
     {
       parts: [
@@ -160,7 +167,6 @@ export function HelpPage() {
           </ol>
 
           <div className="pt-2 space-y-2 text-ink">
-            <p>{t('panel.help.stepsInProgressNote')}</p>
             <p>
               {t('panel.help.helpersNote.part1')}
               <a
