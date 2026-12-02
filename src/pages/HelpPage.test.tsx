@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { LanguageProvider } from '../i18n/LanguageProvider'
+import { loadPanelLanguage } from '../i18n/panelCatalogs'
 import { HelpPage } from './HelpPage'
 import { SUPPORT_ADDRESS } from '../utils/contactAdmin'
 
@@ -13,6 +15,7 @@ const DOCUMENTATION_URLS = new Set([
   'https://about.pythoncourse.me/uk/authors/tests/',
   'https://about.pythoncourse.me/uk/authors/methodist/#when',
   'https://about.pythoncourse.me/uk/authors/methodist/#edit',
+  'https://about.pythoncourse.me/uk/authors/students/',
   'https://about.pythoncourse.me/uk/authors/costs-history/',
 ])
 
@@ -57,7 +60,7 @@ describe('HelpPage', () => {
       'Перегляньте описи розділів, виправте, що треба, і затвердьте — там само.',
     )
     expect(items[7]).toHaveTextContent(
-      'Додайте студентів і зарахуйте їх на курс.',
+      'Додайте студентів і зарахуйте їх на курс — Студенти і запис на курс.',
     )
     expect(items[8]).toHaveTextContent(
       'Стежте за витратами — Витрати й історія.',
@@ -154,11 +157,23 @@ describe('HelpPage', () => {
     expect(step7Rel).toContain('noreferrer')
   })
 
-  it('renders step 9 link to the costs page and a note about step 8 only', () => {
+  it('renders step 8 link to the students page and step 9 link to the costs page without in-progress note', () => {
     const { container } = render(<HelpPage />)
     const ol = container.querySelector('ol')
     expect(ol).not.toBeNull()
     const items = ol!.querySelectorAll('li')
+
+    const step8Link = items[7]!.querySelector('a')
+    expect(step8Link).not.toBeNull()
+    expect(step8Link).toHaveTextContent('Студенти і запис на курс')
+    expect(step8Link).toHaveAttribute(
+      'href',
+      'https://about.pythoncourse.me/uk/authors/students/',
+    )
+    expect(step8Link).toHaveAttribute('target', '_blank')
+    const step8Rel = step8Link?.getAttribute('rel') ?? ''
+    expect(step8Rel).toContain('noopener')
+    expect(step8Rel).toContain('noreferrer')
 
     const step9Link = items[8]!.querySelector('a')
     expect(step9Link).not.toBeNull()
@@ -171,11 +186,42 @@ describe('HelpPage', () => {
     expect(step9Rel).toContain('noopener')
     expect(step9Rel).toContain('noreferrer')
 
-    expect(items[7]!.querySelector('a')).toBeNull()
     expect(
-      screen.getByText('Сторінка про крок 8 ще готується.'),
-    ).toBeInTheDocument()
+      screen.queryByText('Сторінка про крок 8 ще готується.'),
+    ).toBeNull()
     expect(screen.queryByText(/кроки 8–9/)).toBeNull()
     expect(screen.queryByText(/кроки 6–9/)).toBeNull()
+  })
+
+  it('renders step 8 link to the English students page and omits the in-progress note when language is en', async () => {
+    await loadPanelLanguage('en')
+    const { container } = render(
+      <LanguageProvider language="en">
+        <HelpPage />
+      </LanguageProvider>,
+    )
+    const ol = container.querySelector('ol')
+    expect(ol).not.toBeNull()
+    const items = ol!.querySelectorAll('li')
+
+    expect(items[7]).toHaveTextContent(
+      'Add students and enrol them in the course — Students and enrolment.',
+    )
+
+    const step8Link = items[7]!.querySelector('a')
+    expect(step8Link).not.toBeNull()
+    expect(step8Link).toHaveTextContent('Students and enrolment')
+    expect(step8Link).toHaveAttribute(
+      'href',
+      'https://about.pythoncourse.me/en/authors/students/',
+    )
+    expect(step8Link).toHaveAttribute('target', '_blank')
+    const step8Rel = step8Link?.getAttribute('rel') ?? ''
+    expect(step8Rel).toContain('noopener')
+    expect(step8Rel).toContain('noreferrer')
+
+    expect(
+      screen.queryByText('The page about step 8 is still being prepared.'),
+    ).toBeNull()
   })
 })
