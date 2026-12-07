@@ -257,4 +257,75 @@ describe('toOverrideRequest', () => {
     expect(c0.must_by_author).toBe(false)
     expect(c1.must_by_author).toBe(false)
   })
+
+  it('scope: includes scope on non-points criterion when set, omits when absent/null', () => {
+    const req = toOverrideRequest([
+      {
+        id: 'c1',
+        text: 'With place',
+        evidence: 'Ev',
+        weight: 'must',
+        check_method: 'model_verdict',
+        scope: 'place',
+      },
+      {
+        id: 'c2',
+        text: 'With work',
+        evidence: 'Ev',
+        weight: 'should',
+        check_method: 'code_test',
+        scope: 'work',
+      },
+      {
+        id: 'c3',
+        text: 'Without scope (null)',
+        evidence: 'Ev',
+        weight: 'may',
+        check_method: 'model_verdict',
+        scope: null,
+      },
+      {
+        id: 'c4',
+        text: 'Without scope (undefined)',
+        evidence: 'Ev',
+        weight: 'may',
+        check_method: 'model_verdict',
+      },
+    ])
+
+    expect(req.criteria[0]!.scope).toBe('place')
+    expect(req.criteria[1]!.scope).toBe('work')
+    expect('scope' in req.criteria[2]!).toBe(false)
+    expect('scope' in req.criteria[3]!).toBe(false)
+  })
+
+  it('scope: never sends scope on a mandatory_points criterion; sends scope only on marked points', () => {
+    const req = toOverrideRequest([
+      {
+        id: 'c1',
+        text: 'Points criterion',
+        evidence: 'Ev',
+        weight: 'must',
+        check_method: 'mandatory_points',
+        scope: 'work', // must be dropped for mandatory_points
+        mandatory_points: [
+          { id: 'p1', text: 'Saved marked point', scope: 'place' },
+          { id: 'p2', text: 'Saved unmarked point', scope: null },
+          { text: 'New unmarked point' },
+          { text: 'New marked point', scope: 'work' },
+        ],
+      },
+    ])
+
+    const crit = req.criteria[0]!
+    expect('scope' in crit).toBe(false)
+    expect(crit.mandatory_points).toEqual([
+      { id: 'p1', text: 'Saved marked point', scope: 'place' },
+      { id: 'p2', text: 'Saved unmarked point' },
+      { text: 'New unmarked point' },
+      { text: 'New marked point', scope: 'work' },
+    ])
+    expect('scope' in crit.mandatory_points![1]!).toBe(false)
+    expect('scope' in crit.mandatory_points![2]!).toBe(false)
+  })
 })

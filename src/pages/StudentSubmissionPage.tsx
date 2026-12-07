@@ -19,6 +19,7 @@ import { useLanguage, useT } from '../i18n/LanguageContext'
 import type { MessageKey } from '../i18n/translate'
 import { languageDisplayName } from '../utils/languages'
 import { stripLeadingReviewHeading } from '../utils/reviewMarkdown'
+import { formatDateTime } from '../utils/dateTime'
 import { formatDate } from '../utils/units'
 
 const WEIGHT_KEYS: Record<CriteriaWeight, MessageKey> = {
@@ -450,7 +451,7 @@ export function StudentSubmissionPage() {
                             <span>·</span>
                             <span>{kindKey ? t(kindKey) : comment.kind}</span>
                             <span>·</span>
-                            <span>{formatDate(language, comment.created_at)}</span>
+                            <span>{formatDateTime(language, comment.created_at)}</span>
                           </div>
                           <p className="text-sm text-ink whitespace-pre-wrap break-words">
                             {comment.body}

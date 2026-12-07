@@ -7,6 +7,7 @@ import type { CriteriaWeight, CriteriaCheckMethod } from '../../types/api'
 import { MandatorySwitch } from './MandatorySwitch'
 import { PointsField } from './PointsField'
 import { ConceptsPicker } from './ConceptsPicker'
+import { ScopePicker } from './ScopePicker'
 import { ConfirmDialog } from '../testEditor/ConfirmDialog'
 
 export interface CriterionFormProps {
@@ -73,6 +74,7 @@ export function CriterionForm({
   const hasServerEvidenceError = serverFieldErrors.includes('evidence')
   const hasServerMethodError = serverFieldErrors.includes('check_method')
   const hasServerWeightError = serverFieldErrors.includes('weight')
+  const hasServerScopeError = serverFieldErrors.includes('scope')
 
   const isSaveAttempted = Boolean(saveAttempted)
 
@@ -106,14 +108,21 @@ export function CriterionForm({
     }
 
     if (newMethod === 'mandatory_points') {
+      const carriedScope = criterion.scope ?? null
       const currentPts = criterion.mandatory_points ?? []
+      const basePts = currentPts.length > 0 ? currentPts : [{ text: '' }]
       onChange({
         check_method: newMethod,
-        mandatory_points: currentPts.length > 0 ? currentPts : [{ text: '' }],
+        scope: null,
+        mandatory_points: basePts.map((pt) => ({
+          ...pt,
+          scope: pt.scope ?? carriedScope,
+        })),
       })
     } else {
       onChange({
         check_method: newMethod,
+        ...(criterion.check_method === 'mandatory_points' ? { scope: null } : {}),
         mandatory_points: [],
       })
     }
@@ -123,6 +132,7 @@ export function CriterionForm({
     if (!pendingMethod) return
     onChange({
       check_method: pendingMethod,
+      scope: null,
       mandatory_points: [],
     })
     setPendingMethod(null)
@@ -339,6 +349,25 @@ export function CriterionForm({
           )}
         </select>
       </div>
+
+      {/* Field: Scope (only when check_method is not mandatory_points) */}
+      {criterion.check_method !== 'mandatory_points' && (
+        <div className="space-y-2">
+          <span className="block text-xs font-semibold text-ink-muted uppercase tracking-wider">
+            {t('panel.criteria.field.scope')}
+          </span>
+          <ScopePicker
+            value={criterion.scope}
+            onChange={(scope) => onChange({ scope })}
+            ariaLabel={t('panel.criteria.field.scope')}
+            disabled={disabled}
+            hasError={hasServerScopeError}
+          />
+          <p className="text-xs text-ink-muted leading-relaxed">
+            {t('panel.criteria.scope.hint')}
+          </p>
+        </div>
+      )}
 
       {/* Field: Mandatory Points (only visible when check_method is mandatory_points) */}
       {criterion.check_method === 'mandatory_points' && (

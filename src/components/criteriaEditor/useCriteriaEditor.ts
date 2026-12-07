@@ -43,9 +43,11 @@ function initFormItem(c: Criterion, layer: CriteriaLayer): CriterionFormItem {
     mandatory_points: (c.mandatory_points ?? []).map((p) => ({
       id: p.id,
       text: p.text,
+      scope: p.scope ?? null,
     })),
     // P1: author layer keeps c.must_by_author; model layer starts as false
     must_by_author: layer === 'author' ? c.must_by_author === true : false,
+    scope: c.check_method === 'mandatory_points' ? null : (c.scope ?? null),
     initialWeight: c.weight,
     isNew: false,
   }
@@ -58,6 +60,10 @@ function areItemsEqual(a: CriterionFormItem, b: CriterionFormItem): boolean {
   if (a.evidence !== b.evidence) return false
   if (a.weight !== b.weight) return false
   if (a.check_method !== b.check_method) return false
+
+  if (a.check_method !== 'mandatory_points' && (a.scope ?? null) !== (b.scope ?? null)) {
+    return false
+  }
 
   // must_by_author only matters for weight === 'must'
   if (a.weight === 'must' || b.weight === 'must') {
@@ -78,6 +84,7 @@ function areItemsEqual(a: CriterionFormItem, b: CriterionFormItem): boolean {
   if (aPoints.length !== bPoints.length) return false
   for (let i = 0; i < aPoints.length; i++) {
     if (aPoints[i]!.text !== bPoints[i]!.text) return false
+    if ((aPoints[i]!.scope ?? null) !== (bPoints[i]!.scope ?? null)) return false
   }
 
   return true
@@ -205,6 +212,7 @@ export function useCriteriaEditor({
         concepts: [],
         mandatory_points: [],
         must_by_author: false,
+        scope: null,
         initialWeight: 'should',
         isNew: true,
       }

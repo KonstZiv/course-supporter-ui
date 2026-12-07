@@ -2,6 +2,7 @@ import { useT } from '../../i18n/LanguageContext'
 import { InlineCodeText } from '../ui/InlineCodeText'
 import type { CriteriaLayer, CriteriaWeight, CriteriaCheckMethod, Criterion } from '../../types/api'
 import type { MessageKey } from '../../i18n/translate'
+import { scopeMessageKey } from './scopeLabels'
 
 interface CriterionViewProps {
   criterion: Criterion
@@ -98,7 +99,13 @@ export function CriterionView({
                 </span>
                 <ol className="list-decimal pl-5 space-y-1 text-sm text-ink">
                   {criterion.mandatory_points.map((pt, idx) => (
-                    <li key={pt.id || idx}>{pt.text}</li>
+                    <li key={pt.id || idx}>
+                      <span>{pt.text}</span>
+                      <span className="text-ink-muted">
+                        {' · '}
+                        {t(scopeMessageKey(pt.scope))}
+                      </span>
+                    </li>
                   ))}
                 </ol>
               </div>
@@ -109,6 +116,23 @@ export function CriterionView({
             </p>
           )}
         </div>
+
+        {criterion.check_method !== 'mandatory_points' && (
+          <div>
+            <span className="block text-xs font-semibold text-ink-muted uppercase tracking-wider mb-1">
+              {t('panel.criteria.field.scope')}
+            </span>
+            <p
+              className={
+                criterion.scope === 'place' || criterion.scope === 'work'
+                  ? 'text-sm text-ink'
+                  : 'text-sm text-ink-muted'
+              }
+            >
+              {t(scopeMessageKey(criterion.scope))}
+            </p>
+          </div>
+        )}
 
         <div>
           <span className="block text-xs font-semibold text-ink-muted uppercase tracking-wider mb-1">

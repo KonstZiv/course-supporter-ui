@@ -34,7 +34,7 @@ export function deletedMaterialAuthorLine(
   deletedAtIso: string,
 ): string {
   return translate(language, 'panel.materialLabel.authorLine', {
-    date: formatDateTime(deletedAtIso),
+    date: formatDateTime(language, deletedAtIso),
   })
 }
 

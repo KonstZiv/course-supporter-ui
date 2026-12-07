@@ -328,8 +328,8 @@ describe('StudentSubmissionPage', () => {
     expect(screen.getByText('заперечення')).toBeInTheDocument()
     expect(screen.getByText('коментар')).toBeInTheDocument()
 
-    expect(screen.getByText('12 листопада 2026')).toBeInTheDocument()
-    expect(screen.getByText('13 листопада 2026')).toBeInTheDocument()
+    expect(screen.getByText(/^12 листопада 2026, \d{2}:\d{2}$/)).toBeInTheDocument()
+    expect(screen.getByText(/^13 листопада 2026, \d{2}:\d{2}$/)).toBeInTheDocument()
 
     const studentBody = screen.getByText(/Line one/)
     expect(studentBody).toHaveTextContent('Line one Line two')

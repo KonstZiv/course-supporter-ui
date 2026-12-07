@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, RouterProvider, createMemoryRouter } from 'react-router-dom'
+import { LanguageProvider } from '../i18n/LanguageProvider'
+import { loadPanelLanguage } from '../i18n/panelCatalogs'
 import { CriteriaEditorPage } from './CriteriaEditorPage'
 import { documentsApi } from '../api/documents'
 import { criteriaApi } from '../api/criteria'
@@ -645,5 +647,98 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Правити перелік' }))
     expect(await screen.findByDisplayValue('Call `sort()` first')).toBeInTheDocument()
+  })
+
+  describe('Де видно виконання (scope) у перегляді', () => {
+    it('shows uk scope labels for criteria without points, points, comparison list, and missing scope from old server', async () => {
+      const cPlace = makeCriterion({
+        id: '1',
+        check_method: 'model_verdict',
+        scope: 'place',
+      })
+      const cWork = makeCriterion({
+        id: '2',
+        check_method: 'code_test',
+        scope: 'work',
+      })
+      const cNoScope = makeCriterion({
+        id: '3',
+        check_method: 'model_verdict',
+        // omitted scope (old server response)
+      })
+      const cPoints = makeCriterion({
+        id: '4',
+        check_method: 'mandatory_points',
+        mandatory_points: [
+          { id: 'p1', text: 'Є базова умова', scope: 'place' },
+          { id: 'p2', text: 'Без глобальних змінних', scope: 'work' },
+          { id: 'p3', text: 'Старий пункт без позначки' },
+        ],
+      })
+      const modelCrit = makeCriterion({
+        id: 'm1',
+        text: 'Системний критерій з позначкою',
+        check_method: 'model_verdict',
+        scope: 'work',
+      })
+
+      vi.mocked(criteriaApi.read).mockResolvedValue({
+        status: 'ready',
+        in_force: {
+          layer: 'author',
+          criteria: [cPlace, cWork, cNoScope, cPoints],
+        },
+        author: [cPlace, cWork, cNoScope, cPoints],
+        model: [modelCrit],
+      })
+      renderPage()
+
+      expect(await screen.findByText('В одному місці роботи')).toBeInTheDocument()
+      expect(screen.getByText('У всій роботі')).toBeInTheDocument()
+      expect(screen.getByText('Не позначено')).toBeInTheDocument()
+
+      expect(screen.getByText('· В одному місці роботи')).toBeInTheDocument()
+      expect(screen.getByText('· У всій роботі')).toBeInTheDocument()
+      expect(screen.getByText('· Не позначено')).toBeInTheDocument()
+
+      // Model comparison list shows the same scope view
+      fireEvent.click(screen.getByRole('button', { name: 'Показати перелік системи' }))
+      expect(screen.getAllByText('У всій роботі')).toHaveLength(2)
+    })
+
+    it('shows en scope labels ("In one place of the work", "Across the whole work", "Not marked")', async () => {
+      await loadPanelLanguage('en')
+      const cPlace = makeCriterion({ id: '1', check_method: 'model_verdict', scope: 'place' })
+      const cWork = makeCriterion({ id: '2', check_method: 'model_verdict', scope: 'work' })
+      const cPoints = makeCriterion({
+        id: '3',
+        check_method: 'mandatory_points',
+        mandatory_points: [
+          { id: 'p1', text: 'Point A', scope: 'place' },
+          { id: 'p2', text: 'Point B', scope: null },
+        ],
+      })
+
+      vi.mocked(criteriaApi.read).mockResolvedValue({
+        status: 'ready',
+        in_force: { layer: 'model', criteria: [cPlace, cWork, cPoints] },
+        model: [cPlace, cWork, cPoints],
+      })
+
+      render(
+        <LanguageProvider language="en">
+          <MemoryRouter initialEntries={['/task/doc-1/criteria']}>
+            <Routes>
+              <Route path="/task/:documentId/criteria" element={<CriteriaEditorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </LanguageProvider>,
+      )
+
+      expect(await screen.findByText('In one place of the work')).toBeInTheDocument()
+      expect(screen.getByText('Across the whole work')).toBeInTheDocument()
+      expect(screen.getByText('· In one place of the work')).toBeInTheDocument()
+      expect(screen.getByText('· Not marked')).toBeInTheDocument()
+    })
   })
 })
