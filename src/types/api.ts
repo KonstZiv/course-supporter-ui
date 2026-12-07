@@ -1307,12 +1307,15 @@ export type CriteriaCheckMethod =
  */
 export type CriteriaLayer = 'author' | 'model'
 
+export type ItemScope = 'place' | 'work'
+
 /**
  * One mandatory point of a criterion — one thing a reviewer finds or not.
  */
 export interface MandatoryPoint {
   id: string
   text: string
+  scope?: ItemScope | null
 }
 
 /**
@@ -1328,6 +1331,7 @@ export interface Criterion {
   concepts: string[]
   mandatory_points: MandatoryPoint[]
   must_by_author?: boolean | null
+  scope?: ItemScope | null
 }
 
 /**
@@ -1362,6 +1366,7 @@ export interface CriteriaView {
 export interface MandatoryPointEdit {
   id?: string | null
   text: string
+  scope?: ItemScope | null
 }
 
 /**
@@ -1376,6 +1381,7 @@ export interface CriterionEdit {
   concepts?: string[]
   mandatory_points?: MandatoryPointEdit[]
   must_by_author?: boolean | null
+  scope?: ItemScope | null
 }
 
 /**

@@ -770,4 +770,108 @@ describe('CriteriaEditorPage — A3 Правка й збереження (spec �
       expect(criteriaApi.replace).toHaveBeenCalledTimes(1)
     })
   })
+
+  describe('Позначка «Де видно виконання» (scope) у редакторі', () => {
+    it('changing only criterion scope enables "Зберегти перелік" and sends scope in PUT', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        check_method: 'model_verdict',
+        scope: null,
+      })
+      const savedView: CriteriaView = {
+        ...makeReadyView([{ ...c1, scope: 'place' }]),
+        in_force: { layer: 'author', criteria: [{ ...c1, scope: 'place' }] },
+      }
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      vi.mocked(criteriaApi.replace).mockResolvedValue(savedView)
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+
+      const scopeGroup = screen.getByRole('radiogroup', { name: 'Де видно виконання' })
+      const placeRadio = within(scopeGroup).getByRole('radio', { name: 'В одному місці роботи' })
+      const workRadio = within(scopeGroup).getByRole('radio', { name: 'У всій роботі' })
+      expect(placeRadio).toHaveAttribute('aria-checked', 'false')
+      expect(workRadio).toHaveAttribute('aria-checked', 'false')
+
+      expect(screen.getByRole('button', { name: 'Зберегти перелік' })).toBeDisabled()
+
+      fireEvent.click(placeRadio)
+      expect(placeRadio).toHaveAttribute('aria-checked', 'true')
+
+      const saveBtn = screen.getByRole('button', { name: 'Зберегти перелік' })
+      expect(saveBtn).not.toBeDisabled()
+      fireEvent.click(saveBtn)
+
+      await waitFor(() => {
+        expect(criteriaApi.replace).toHaveBeenCalledTimes(1)
+      })
+      const payload = vi.mocked(criteriaApi.replace).mock.calls[0]![1]
+      expect(payload.criteria[0]!.scope).toBe('place')
+    })
+
+    it('switching to mandatory_points drops criterion scope, new point starts unmarked, and switching back starts unmarked', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        check_method: 'model_verdict',
+        scope: 'work',
+      })
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+      const methodSelect = screen.getByRole('combobox')
+
+      // Switch to mandatory_points -> criterion scope field disappears, point 1 scope is unmarked
+      fireEvent.change(methodSelect, { target: { value: 'mandatory_points' } })
+      expect(screen.queryByRole('radiogroup', { name: 'Де видно виконання' })).toBeNull()
+      const pt1Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 1' })
+      expect(within(pt1Group).getByRole('radio', { name: 'В одному місці роботи' })).toHaveAttribute('aria-checked', 'false')
+      expect(within(pt1Group).getByRole('radio', { name: 'У всій роботі' })).toHaveAttribute('aria-checked', 'false')
+
+      // Switch back to model_verdict (point is empty -> no dialog) -> criterion scope starts unmarked
+      fireEvent.change(methodSelect, { target: { value: 'model_verdict' } })
+      const scopeGroup = screen.getByRole('radiogroup', { name: 'Де видно виконання' })
+      expect(within(scopeGroup).getByRole('radio', { name: 'В одному місці роботи' })).toHaveAttribute('aria-checked', 'false')
+      expect(within(scopeGroup).getByRole('radio', { name: 'У всій роботі' })).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('editing a mandatory point scope enables save and omits criterion scope in PUT', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        check_method: 'mandatory_points',
+        mandatory_points: [
+          { id: 'p1', text: 'Перший пункт', scope: null },
+          { id: 'p2', text: 'Другий пункт', scope: 'place' },
+        ],
+      })
+      const savedView: CriteriaView = {
+        ...makeReadyView([c1]),
+        in_force: { layer: 'author', criteria: [c1] },
+      }
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      vi.mocked(criteriaApi.replace).mockResolvedValue(savedView)
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+      expect(screen.getByRole('button', { name: 'Зберегти перелік' })).toBeDisabled()
+
+      const pt1Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 1' })
+      fireEvent.click(within(pt1Group).getByRole('radio', { name: 'У всій роботі' }))
+
+      const saveBtn = screen.getByRole('button', { name: 'Зберегти перелік' })
+      expect(saveBtn).not.toBeDisabled()
+      fireEvent.click(saveBtn)
+
+      await waitFor(() => {
+        expect(criteriaApi.replace).toHaveBeenCalledTimes(1)
+      })
+      const payload = vi.mocked(criteriaApi.replace).mock.calls[0]![1]
+      expect('scope' in payload.criteria[0]!).toBe(false)
+      expect(payload.criteria[0]!.mandatory_points).toEqual([
+        { id: 'p1', text: 'Перший пункт', scope: 'work' },
+        { id: 'p2', text: 'Другий пункт', scope: 'place' },
+      ])
+    })
+  })
 })

@@ -2,10 +2,13 @@ import { clsx } from 'clsx'
 import { Plus, Trash2 } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import { CRITERIA_LIMITS } from '../../utils/criteriaRules'
+import type { ItemScope } from '../../types/api'
+import { ScopePicker } from './ScopePicker'
 
 export interface MandatoryPointItem {
   id?: string | null
   text: string
+  scope?: ItemScope | null
 }
 
 export interface PointsFieldProps {
@@ -32,9 +35,14 @@ export function PointsField({
     onChange(updated)
   }
 
+  const handleScopeChange = (index: number, newScope: ItemScope) => {
+    const updated = points.map((p, i) => (i === index ? { ...p, scope: newScope } : p))
+    onChange(updated)
+  }
+
   const handleAdd = () => {
     if (disabled || points.length >= CRITERIA_LIMITS.maxPoints) return
-    onChange([...points, { text: '' }])
+    onChange([...points, { text: '', scope: null }])
   }
 
   const handleRemove = (index: number) => {
@@ -103,6 +111,15 @@ export function PointsField({
               {pointError && (
                 <p className="text-xs text-coral pl-7">{pointError}</p>
               )}
+              <div className="pl-7">
+                <ScopePicker
+                  value={pt.scope}
+                  onChange={(scope) => handleScopeChange(idx, scope)}
+                  ariaLabel={`${t('panel.criteria.field.scope')} ${idx + 1}`}
+                  disabled={disabled}
+                  compact
+                />
+              </div>
             </div>
           )
         })}
@@ -127,6 +144,10 @@ export function PointsField({
           {t('panel.criteria.point.add')}
         </button>
       </div>
+
+      <p className="text-xs text-ink-muted leading-relaxed">
+        {t('panel.criteria.scope.hint')}
+      </p>
 
       {error && <p className="text-xs text-coral">{error}</p>}
     </div>

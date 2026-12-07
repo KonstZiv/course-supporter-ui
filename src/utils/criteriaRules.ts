@@ -5,6 +5,7 @@ import type {
   CriteriaWeight,
   Criterion,
   CriterionEdit,
+  ItemScope,
 } from '../types/api'
 
 /**
@@ -105,8 +106,9 @@ export interface CriterionFormItem {
   weight: CriteriaWeight
   check_method: CriterionEdit['check_method']
   concepts?: string[]
-  mandatory_points?: Array<{ id?: string | null; text: string }>
+  mandatory_points?: Array<{ id?: string | null; text: string; scope?: ItemScope | null }>
   must_by_author?: boolean | null
+  scope?: ItemScope | null
   isNew?: boolean
   initialWeight?: CriteriaWeight
 }
@@ -169,8 +171,19 @@ export function toOverrideRequest(
         ? item.mandatory_points.map((pt) => ({
             ...(pt.id ? { id: pt.id } : {}),
             text: pt.text.trim(),
+            ...(pt.scope === 'place' || pt.scope === 'work'
+              ? { scope: pt.scope }
+              : {}),
           }))
         : []
+
+    // scope rule:
+    // Only sent when check_method is not mandatory_points and scope is set.
+    const scope: ItemScope | undefined =
+      item.check_method !== 'mandatory_points' &&
+      (item.scope === 'place' || item.scope === 'work')
+        ? item.scope
+        : undefined
 
     const edit: CriterionEdit = {
       ...(id ? { id } : {}),
@@ -181,6 +194,7 @@ export function toOverrideRequest(
       concepts: item.concepts ?? [],
       mandatory_points,
       ...(must_by_author !== undefined ? { must_by_author } : {}),
+      ...(scope !== undefined ? { scope } : {}),
     }
 
     return edit
