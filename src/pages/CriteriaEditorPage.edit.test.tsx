@@ -810,11 +810,83 @@ describe('CriteriaEditorPage — A3 Правка й збереження (spec �
       expect(payload.criteria[0]!.scope).toBe('place')
     })
 
-    it('switching to mandatory_points drops criterion scope, new point starts unmarked, and switching back starts unmarked', async () => {
+    it('switching to mandatory_points carries criterion scope onto initial point, new added point starts unmarked, and PUT omits criterion scope', async () => {
       const c1 = makeCriterion({
         id: 'c1',
         check_method: 'model_verdict',
         scope: 'work',
+      })
+      const savedView: CriteriaView = {
+        ...makeReadyView([
+          {
+            ...c1,
+            check_method: 'mandatory_points',
+            scope: null,
+            mandatory_points: [
+              { id: 'p1', text: 'Перший пункт', scope: 'work' },
+              { id: 'p2', text: 'Другий пункт', scope: null },
+            ],
+          },
+        ]),
+        in_force: {
+          layer: 'author',
+          criteria: [
+            {
+              ...c1,
+              check_method: 'mandatory_points',
+              scope: null,
+              mandatory_points: [
+                { id: 'p1', text: 'Перший пункт', scope: 'work' },
+                { id: 'p2', text: 'Другий пункт', scope: null },
+              ],
+            },
+          ],
+        },
+      }
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      vi.mocked(criteriaApi.replace).mockResolvedValue(savedView)
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+      const methodSelect = screen.getByRole('combobox')
+
+      // Switch to mandatory_points -> criterion scope disappears; first point inherits 'work'
+      fireEvent.change(methodSelect, { target: { value: 'mandatory_points' } })
+      expect(screen.queryByRole('radiogroup', { name: 'Де видно виконання' })).toBeNull()
+      const pt1Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 1' })
+      expect(within(pt1Group).getByRole('radio', { name: 'В одному місці роботи' })).toHaveAttribute('aria-checked', 'false')
+      expect(within(pt1Group).getByRole('radio', { name: 'У всій роботі' })).toHaveAttribute('aria-checked', 'true')
+
+      // Fill first point and add a second point -> second point starts unmarked
+      fireEvent.change(screen.getByPlaceholderText('Що має бути в роботі'), {
+        target: { value: 'Перший пункт' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Додати пункт' }))
+      const pt2Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 2' })
+      expect(within(pt2Group).getByRole('radio', { name: 'В одному місці роботи' })).toHaveAttribute('aria-checked', 'false')
+      expect(within(pt2Group).getByRole('radio', { name: 'У всій роботі' })).toHaveAttribute('aria-checked', 'false')
+      fireEvent.change(screen.getAllByPlaceholderText('Що має бути в роботі')[1]!, {
+        target: { value: 'Другий пункт' },
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Зберегти перелік' }))
+      await waitFor(() => {
+        expect(criteriaApi.replace).toHaveBeenCalledTimes(1)
+      })
+      const payload = vi.mocked(criteriaApi.replace).mock.calls[0]![1]
+      expect('scope' in payload.criteria[0]!).toBe(false)
+      expect(payload.criteria[0]!.mandatory_points).toEqual([
+        { text: 'Перший пункт', scope: 'work' },
+        { text: 'Другий пункт' },
+      ])
+      expect('scope' in payload.criteria[0]!.mandatory_points![1]!).toBe(false)
+    })
+
+    it('switching unmarked criterion to mandatory_points leaves point unmarked, and switching back starts criterion unmarked', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        check_method: 'model_verdict',
+        scope: null,
       })
       vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
       renderPage()
@@ -822,14 +894,13 @@ describe('CriteriaEditorPage — A3 Правка й збереження (spec �
       fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
       const methodSelect = screen.getByRole('combobox')
 
-      // Switch to mandatory_points -> criterion scope field disappears, point 1 scope is unmarked
       fireEvent.change(methodSelect, { target: { value: 'mandatory_points' } })
-      expect(screen.queryByRole('radiogroup', { name: 'Де видно виконання' })).toBeNull()
       const pt1Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 1' })
       expect(within(pt1Group).getByRole('radio', { name: 'В одному місці роботи' })).toHaveAttribute('aria-checked', 'false')
       expect(within(pt1Group).getByRole('radio', { name: 'У всій роботі' })).toHaveAttribute('aria-checked', 'false')
 
-      // Switch back to model_verdict (point is empty -> no dialog) -> criterion scope starts unmarked
+      // Mark point 1, then switch back to model_verdict -> criterion scope starts unmarked
+      fireEvent.click(within(pt1Group).getByRole('radio', { name: 'В одному місці роботи' }))
       fireEvent.change(methodSelect, { target: { value: 'model_verdict' } })
       const scopeGroup = screen.getByRole('radiogroup', { name: 'Де видно виконання' })
       expect(within(scopeGroup).getByRole('radio', { name: 'В одному місці роботи' })).toHaveAttribute('aria-checked', 'false')

@@ -108,11 +108,16 @@ export function CriterionForm({
     }
 
     if (newMethod === 'mandatory_points') {
+      const carriedScope = criterion.scope ?? null
       const currentPts = criterion.mandatory_points ?? []
+      const basePts = currentPts.length > 0 ? currentPts : [{ text: '' }]
       onChange({
         check_method: newMethod,
         scope: null,
-        mandatory_points: currentPts.length > 0 ? currentPts : [{ text: '', scope: null }],
+        mandatory_points: basePts.map((pt) => ({
+          ...pt,
+          scope: pt.scope ?? carriedScope,
+        })),
       })
     } else {
       onChange({
