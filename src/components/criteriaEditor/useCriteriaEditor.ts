@@ -109,6 +109,56 @@ export function useCriteriaEditor({
     [initialCriteria],
   )
 
+  const knownCriterionSigns = useMemo(() => {
+    const map = new Map<string, { text: string; sign: string }>()
+    for (const c of initialCriteria) {
+      if (
+        c.id &&
+        typeof c.whole_work_sign === 'string' &&
+        c.whole_work_sign.trim().length > 0
+      ) {
+        map.set(c.id, { text: c.text.trim(), sign: c.whole_work_sign })
+      }
+    }
+    return map
+  }, [initialCriteria])
+
+  const knownPointSigns = useMemo(() => {
+    const map = new Map<string, { text: string; sign: string }>()
+    for (const c of initialCriteria) {
+      for (const pt of c.mandatory_points ?? []) {
+        if (
+          pt.id &&
+          typeof pt.whole_work_sign === 'string' &&
+          pt.whole_work_sign.trim().length > 0
+        ) {
+          map.set(pt.id, { text: pt.text.trim(), sign: pt.whole_work_sign })
+        }
+      }
+    }
+    return map
+  }, [initialCriteria])
+
+  const knownCriterionSign = useCallback(
+    (item: CriterionFormItem): string | null => {
+      if (item.isNew || !item.id) return null
+      const entry = knownCriterionSigns.get(item.id)
+      if (!entry || item.text.trim() !== entry.text) return null
+      return entry.sign
+    },
+    [knownCriterionSigns],
+  )
+
+  const knownPointSign = useCallback(
+    (pt: { id?: string | null; text: string }): string | null => {
+      if (!pt.id) return null
+      const entry = knownPointSigns.get(pt.id)
+      if (!entry || pt.text.trim() !== entry.text) return null
+      return entry.sign
+    },
+    [knownPointSigns],
+  )
+
   const [items, setItems] = useState<CriterionFormItem[]>(initialItems)
   const [saveAttempted, setSaveAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -354,6 +404,8 @@ export function useCriteriaEditor({
     serverFieldErrors,
     blocker,
     allowNextMove,
+    knownCriterionSign,
+    knownPointSign,
     updateCriterion,
     addCriterion,
     removeCriterion,

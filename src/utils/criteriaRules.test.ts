@@ -328,4 +328,47 @@ describe('toOverrideRequest', () => {
     expect('scope' in crit.mandatory_points![1]!).toBe(false)
     expect('scope' in crit.mandatory_points![2]!).toBe(false)
   })
+
+  it('never sends read-only scope_by_author or whole_work_sign in override payload', () => {
+    const input: Criterion[] = [
+      {
+        id: 'c1',
+        text: 'Кожна функція має docstring',
+        evidence: 'Docstring present',
+        weight: 'must',
+        check_method: 'model_verdict',
+        soft_descent: false,
+        concepts: [],
+        mandatory_points: [],
+        scope: 'place',
+        scope_by_author: true,
+        whole_work_sign: 'кожн',
+      },
+      {
+        id: 'c2',
+        text: 'Оформлення коду',
+        evidence: 'Points met',
+        weight: 'should',
+        check_method: 'mandatory_points',
+        soft_descent: false,
+        concepts: [],
+        mandatory_points: [
+          {
+            id: 'p1',
+            text: 'Кожна функція типізована',
+            scope: 'place',
+            scope_by_author: true,
+            whole_work_sign: 'кожн',
+          },
+        ],
+      },
+    ]
+
+    const req = toOverrideRequest(input)
+    const serialized = JSON.stringify(req)
+    expect(serialized).not.toContain('scope_by_author')
+    expect(serialized).not.toContain('whole_work_sign')
+    expect(req.criteria[0]!.scope).toBe('place')
+    expect(req.criteria[1]!.mandatory_points![0]!.scope).toBe('place')
+  })
 })

@@ -66,6 +66,8 @@ function CriteriaEditorForm({
     blocker,
     saveAttempted,
     revealErrors,
+    knownCriterionSign,
+    knownPointSign,
     updateCriterion,
     addCriterion,
     removeCriterion,
@@ -224,6 +226,8 @@ function CriteriaEditorForm({
             totalCount={items.length}
             availableConcepts={criteria.concepts ?? []}
             taskType={doc?.task_type ?? null}
+            criterionSign={knownCriterionSign(item)}
+            getPointSign={knownPointSign}
             disabled={saving}
             saveAttempted={saveAttempted}
             serverFieldErrors={serverFieldErrors
@@ -305,6 +309,7 @@ export function CriteriaEditorPage() {
   const [error, setError] = useState<PageError | null>(null)
   const [showModelList, setShowModelList] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
+  const [showScopeWarnings, setShowScopeWarnings] = useState(false)
   const [successBanner, setSuccessBanner] = useState<{
     kind: 'saved' | 'savedWaiting' | 'resetDone'
     works?: number
@@ -341,6 +346,7 @@ export function CriteriaEditorPage() {
     setLoading(true)
     setError(null)
     setComposeError(null)
+    setShowScopeWarnings(false)
 
     try {
       const [docSettled, criteriaSettled] = await Promise.allSettled([
@@ -426,6 +432,7 @@ export function CriteriaEditorPage() {
   const handleSaved = useCallback((updatedView: CriteriaView) => {
     setCriteria(updatedView)
     setIsEditing(false)
+    setShowScopeWarnings(true)
     setResetError(null)
     const waiting = updatedView.waiting_submissions ?? 0
     if (waiting > 0) {
@@ -445,6 +452,7 @@ export function CriteriaEditorPage() {
       setShowResetConfirm(false)
       setCriteria(updatedView)
       setIsEditing(false)
+      setShowScopeWarnings(false)
       const waiting = updatedView.waiting_submissions ?? 0
       if (waiting > 0) {
         setSuccessBanner({ kind: 'savedWaiting', works: waiting })
@@ -488,6 +496,7 @@ export function CriteriaEditorPage() {
       const updatedView = await criteriaApi.compose(documentId)
       setShowComposeConfirm(false)
       setCriteria(updatedView)
+      setShowScopeWarnings(false)
     } catch (err) {
       setShowComposeConfirm(false)
       if (err instanceof ApiError) {
@@ -891,6 +900,7 @@ export function CriteriaEditorPage() {
                     onClick={() => {
                       setSuccessBanner(null)
                       setResetError(null)
+                      setShowScopeWarnings(false)
                       setIsEditing(true)
                     }}
                     className="btn-primary text-sm px-4 py-2"
@@ -908,6 +918,7 @@ export function CriteriaEditorPage() {
                     key={c.id}
                     criterion={c}
                     layer={criteria.in_force!.layer}
+                    showScopeWarnings={showScopeWarnings}
                   />
                 ))}
               </div>

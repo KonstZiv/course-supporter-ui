@@ -1,13 +1,38 @@
 import { useT } from '../../i18n/LanguageContext'
 import { InlineCodeText } from '../ui/InlineCodeText'
-import type { CriteriaLayer, CriteriaWeight, CriteriaCheckMethod, Criterion } from '../../types/api'
+import { signWordInText } from '../../utils/signWordInText'
+import type {
+  CriteriaLayer,
+  CriteriaWeight,
+  CriteriaCheckMethod,
+  Criterion,
+  ItemScope,
+} from '../../types/api'
 import type { MessageKey } from '../../i18n/translate'
 import { scopeMessageKey } from './scopeLabels'
+import { ScopeSignWarning } from './ScopeSignWarning'
 
 interface CriterionViewProps {
   criterion: Criterion
   layer?: CriteriaLayer | null
   showPassMark?: boolean
+  showScopeWarnings?: boolean
+}
+
+function activeAuthorPlaceSign(item: {
+  scope?: ItemScope | null
+  scope_by_author?: boolean | null
+  whole_work_sign?: string | null
+}): string | null {
+  if (
+    item.scope === 'place' &&
+    item.scope_by_author === true &&
+    typeof item.whole_work_sign === 'string' &&
+    item.whole_work_sign.trim().length > 0
+  ) {
+    return item.whole_work_sign
+  }
+  return null
 }
 
 const WEIGHT_KEYS: Record<CriteriaWeight, MessageKey> = {
@@ -26,6 +51,7 @@ export function CriterionView({
   criterion,
   layer = null,
   showPassMark = true,
+  showScopeWarnings = false,
 }: CriterionViewProps) {
   const t = useT()
 
@@ -34,6 +60,7 @@ export function CriterionView({
 
   const showMark = showPassMark && layer !== null && criterion.weight === 'must'
   const isMandatory = layer === 'author' && criterion.must_by_author === true
+  const criterionSign = showScopeWarnings ? activeAuthorPlaceSign(criterion) : null
 
   return (
     <div className="card p-6 space-y-4">
@@ -98,15 +125,25 @@ export function CriterionView({
                   {t('panel.criteria.field.points')}
                 </span>
                 <ol className="list-decimal pl-5 space-y-1 text-sm text-ink">
-                  {criterion.mandatory_points.map((pt, idx) => (
-                    <li key={pt.id || idx}>
-                      <span>{pt.text}</span>
-                      <span className="text-ink-muted">
-                        {' · '}
-                        {t(scopeMessageKey(pt.scope))}
-                      </span>
-                    </li>
-                  ))}
+                  {criterion.mandatory_points.map((pt, idx) => {
+                    const ptSign = showScopeWarnings ? activeAuthorPlaceSign(pt) : null
+                    return (
+                      <li key={pt.id || idx}>
+                        <span>{pt.text}</span>
+                        <span className="text-ink-muted">
+                          {' · '}
+                          {t(scopeMessageKey(pt.scope))}
+                        </span>
+                        {ptSign && (
+                          <ScopeSignWarning
+                            kind="point"
+                            sign={signWordInText(pt.text, ptSign)}
+                            className="mt-1"
+                          />
+                        )}
+                      </li>
+                    )
+                  })}
                 </ol>
               </div>
             )}
@@ -131,6 +168,13 @@ export function CriterionView({
             >
               {t(scopeMessageKey(criterion.scope))}
             </p>
+            {criterionSign && (
+              <ScopeSignWarning
+                kind="criterion"
+                sign={signWordInText(criterion.text, criterionSign)}
+                className="mt-2"
+              />
+            )}
           </div>
         )}
 

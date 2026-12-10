@@ -1316,6 +1316,9 @@ export interface MandatoryPoint {
   id: string
   text: string
   scope?: ItemScope | null
+  // Read-only fields from #772.
+  scope_by_author?: boolean | null
+  whole_work_sign?: string | null
 }
 
 /**
@@ -1332,6 +1335,9 @@ export interface Criterion {
   mandatory_points: MandatoryPoint[]
   must_by_author?: boolean | null
   scope?: ItemScope | null
+  // Read-only fields from #772.
+  scope_by_author?: boolean | null
+  whole_work_sign?: string | null
 }
 
 /**
