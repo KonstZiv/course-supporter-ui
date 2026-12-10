@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { SpendingFrame } from '../components/cost/SpendingFrame'
+import { SITE_TEXT_LINK_CLASS } from '../components/site/siteLinks'
 import type { BillingSpendingCourse } from '../types/api'
 import { formatNumber, formatUnits } from '../utils/units'
 import { useLanguage, useT } from '../i18n/LanguageContext'
+import { Message } from '../i18n/Message'
 
 // "Витрати ДЗ": the author's spending in units tied to homework — the reviews
 // of their students' work and the preparation of the tasks — by course and
@@ -77,6 +80,18 @@ export function HomeworkCostPage() {
   return (
     <SpendingFrame
       title={t('panel.homeworkCost.title')}
+      subtitle={
+        <Message
+          id="panel.homeworkCost.subtitle"
+          values={{
+            link: (chunks) => (
+              <Link to="/students/money" className={SITE_TEXT_LINK_CLASS}>
+                {chunks}
+              </Link>
+            ),
+          }}
+        />
+      }
       idle={
         <p className="text-ink">
           {t('panel.homeworkCost.idle')}
