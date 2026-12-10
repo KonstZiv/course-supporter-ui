@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { CriteriaEditorPage } from './CriteriaEditorPage'
+import { LanguageProvider } from '../i18n/LanguageProvider'
+import { loadPanelLanguage } from '../i18n/panelCatalogs'
 import { documentsApi } from '../api/documents'
 import { criteriaApi } from '../api/criteria'
 import { ApiError } from '../api/client'
@@ -943,6 +945,266 @@ describe('CriteriaEditorPage — A3 Правка й збереження (spec �
         { id: 'p1', text: 'Перший пункт', scope: 'work' },
         { id: 'p2', text: 'Другий пункт', scope: 'place' },
       ])
+    })
+  })
+
+  describe('Попередження про ознаку «всієї роботи» біля позначки «В одному місці роботи»', () => {
+    it('criterion without points: hidden on work, shown on place with "Кожна", save stays enabled and omits read-only fields', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        text: 'Кожна функція має docstring',
+        check_method: 'model_verdict',
+        scope: 'work',
+        whole_work_sign: 'кожн',
+      })
+      const savedView: CriteriaView = {
+        ...makeReadyView([{ ...c1, scope: 'place', scope_by_author: true }]),
+        in_force: {
+          layer: 'author',
+          criteria: [{ ...c1, scope: 'place', scope_by_author: true }],
+        },
+      }
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      vi.mocked(criteriaApi.replace).mockResolvedValue(savedView)
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+
+      expect(screen.queryByRole('status')).toBeNull()
+
+      const scopeGroup = screen.getByRole('radiogroup', { name: 'Де видно виконання' })
+      fireEvent.click(within(scopeGroup).getByRole('radio', { name: 'В одному місці роботи' }))
+
+      const warning = screen.getByRole('status')
+      expect(warning).toHaveTextContent(
+        'У тексті критерію є «Кожна». Такі критерії зазвичай стосуються всієї роботи: якщо студент змінить будь-яку її частину, Ментор оцінить критерій заново. Залишити позначку «В одному місці роботи»?',
+      )
+
+      const saveBtn = screen.getByRole('button', { name: 'Зберегти перелік' })
+      expect(saveBtn).not.toBeDisabled()
+      fireEvent.click(saveBtn)
+
+      await waitFor(() => {
+        expect(criteriaApi.replace).toHaveBeenCalledTimes(1)
+      })
+      const payload = vi.mocked(criteriaApi.replace).mock.calls[0]![1]
+      expect(payload.criteria[0]!.scope).toBe('place')
+      const serialized = JSON.stringify(payload)
+      expect(serialized).not.toContain('scope_by_author')
+      expect(serialized).not.toContain('whole_work_sign')
+    })
+
+    it('mandatory point: shows point sign warning when place selected and hides it when point text is edited', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        check_method: 'mandatory_points',
+        whole_work_sign: null,
+        mandatory_points: [
+          {
+            id: 'p1',
+            text: 'Кожна функція має docstring',
+            scope: 'work',
+            whole_work_sign: 'кожн',
+          },
+        ],
+      })
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+      expect(screen.queryByRole('status')).toBeNull()
+
+      const pt1Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 1' })
+      fireEvent.click(within(pt1Group).getByRole('radio', { name: 'В одному місці роботи' }))
+
+      const warning = screen.getByRole('status')
+      expect(warning).toHaveTextContent(
+        'У тексті пункту є «Кожна». Такі пункти зазвичай стосуються всієї роботи: якщо студент змінить будь-яку її частину, Ментор оцінить пункт заново. Залишити позначку «В одному місці роботи»?',
+      )
+
+      const pointInput = screen.getByDisplayValue('Кожна функція має docstring')
+      fireEvent.change(pointInput, { target: { value: 'Одна функція має docstring' } })
+
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+
+    it('old server response without new fields: selecting place shows no warning and behaves normally', async () => {
+      const c1 = makeCriterion({
+        id: 'c1',
+        text: 'Кожна функція має docstring',
+        check_method: 'model_verdict',
+        scope: 'work',
+      })
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+      const scopeGroup = screen.getByRole('radiogroup', { name: 'Де видно виконання' })
+      fireEvent.click(within(scopeGroup).getByRole('radio', { name: 'В одному місці роботи' }))
+
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Зберегти перелік' })).not.toBeDisabled()
+    })
+
+    it('en interface: shows English point warning with “Each”', async () => {
+      await loadPanelLanguage('en')
+      const c1 = makeCriterion({
+        id: 'c1',
+        check_method: 'mandatory_points',
+        mandatory_points: [
+          {
+            id: 'p1',
+            text: 'Each function has a docstring',
+            scope: 'place',
+            whole_work_sign: 'each',
+          },
+        ],
+      })
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([c1]))
+
+      const router = createMemoryRouter(
+        [{ path: '/task/:documentId/criteria', element: <CriteriaEditorPage /> }],
+        { initialEntries: ['/task/doc-1/criteria'] },
+      )
+      render(
+        <LanguageProvider language="en">
+          <RouterProvider router={router} />
+        </LanguageProvider>,
+      )
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit the list' }))
+
+      const warning = screen.getByRole('status')
+      expect(warning).toHaveTextContent(
+        'The point’s text contains “Each”. Points like this usually concern the whole work: if the student changes any part of it, the Mentor reviews the point again. Keep the mark “In one place of the work”?',
+      )
+    })
+
+    it('post-save view: shows warning for author-marked place point, hides when scope_by_author is absent, and clears after reopen/cancel', async () => {
+      const initialPointCriterion = makeCriterion({
+        id: 'c1',
+        check_method: 'mandatory_points',
+        mandatory_points: [
+          {
+            id: 'p1',
+            text: 'Початковий текст пункту',
+            scope: 'work',
+            whole_work_sign: null,
+          },
+          {
+            id: 'p2',
+            text: 'Кожен модуль перевірено',
+            scope: 'place',
+            scope_by_author: false,
+            whole_work_sign: 'кожн',
+          },
+        ],
+      })
+
+      const savedCriterion = makeCriterion({
+        id: 'c1',
+        check_method: 'mandatory_points',
+        mandatory_points: [
+          {
+            id: 'p1',
+            text: 'Кожна функція має docstring',
+            scope: 'place',
+            scope_by_author: true,
+            whole_work_sign: 'кожн',
+          },
+          {
+            id: 'p2',
+            text: 'Кожен модуль перевірено',
+            scope: 'place',
+            whole_work_sign: 'кожн',
+          },
+        ],
+      })
+
+      const savedView: CriteriaView = {
+        ...makeReadyView([savedCriterion]),
+        in_force: { layer: 'author', criteria: [savedCriterion] },
+      }
+
+      vi.mocked(criteriaApi.read).mockResolvedValue(makeReadyView([initialPointCriterion]))
+      vi.mocked(criteriaApi.replace).mockResolvedValue(savedView)
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+
+      // Change p1 text and scope to place, then save
+      const p1Input = screen.getByDisplayValue('Початковий текст пункту')
+      fireEvent.change(p1Input, { target: { value: 'Кожна функція має docstring' } })
+      const pt1Group = screen.getByRole('radiogroup', { name: 'Де видно виконання 1' })
+      fireEvent.click(within(pt1Group).getByRole('radio', { name: 'В одному місці роботи' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Зберегти перелік' }))
+
+      // Wait until save finishes and switches back to view mode
+      await screen.findByText('Перелік збережено: наступні роботи перевірятимуться за ним.')
+
+      // Post-save view: only p1 (scope_by_author: true) shows warning; p2 (no scope_by_author) does not
+      const statuses = screen.getAllByRole('status')
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0]!).toHaveTextContent(
+        'У тексті пункту є «Кожна». Такі пункти зазвичай стосуються всієї роботи: якщо студент змінить будь-яку її частину, Ментор оцінить пункт заново. Залишити позначку «В одному місці роботи»?',
+      )
+
+      // Reopen editor and cancel without saving -> post-save warning disappears
+      fireEvent.click(screen.getByRole('button', { name: 'Правити перелік' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Скасувати' }))
+
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+
+    it('post-save view: shows criterion warning on in_force, never on model comparison list, and clears on reload', async () => {
+      const modelCrit = makeCriterion({
+        id: 'c1',
+        text: 'Кожна функція має docstring',
+        check_method: 'model_verdict',
+        scope: 'place',
+        scope_by_author: true,
+        whole_work_sign: 'кожн',
+      })
+      const authorSavedCrit = makeCriterion({
+        id: 'c1',
+        text: 'Кожна функція має заголовок',
+        check_method: 'model_verdict',
+        scope: 'place',
+        scope_by_author: true,
+        whole_work_sign: 'кожн',
+      })
+
+      vi.mocked(criteriaApi.read).mockResolvedValue({
+        status: 'ready',
+        concepts: [],
+        in_force: { layer: 'author', criteria: [{ ...authorSavedCrit, text: 'Початковий критерій', scope: 'work' }] },
+        model: [modelCrit],
+        author: null,
+      })
+      vi.mocked(criteriaApi.replace).mockResolvedValue({
+        status: 'ready',
+        concepts: [],
+        in_force: { layer: 'author', criteria: [authorSavedCrit] },
+        model: [modelCrit],
+        author: [authorSavedCrit],
+      })
+      renderPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Правити перелік' }))
+      const textInput = screen.getByDisplayValue('Початковий критерій')
+      fireEvent.change(textInput, { target: { value: 'Кожна функція має заголовок' } })
+      const scopeGroup = screen.getByRole('radiogroup', { name: 'Де видно виконання' })
+      fireEvent.click(within(scopeGroup).getByRole('radio', { name: 'В одному місці роботи' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Зберегти перелік' }))
+      await screen.findByText('Перелік збережено: наступні роботи перевірятимуться за ним.')
+
+      // Expand comparison model list -> still only 1 warning (on in_force, never on model list)
+      fireEvent.click(screen.getByRole('button', { name: 'Показати перелік системи' }))
+      const statuses = screen.getAllByRole('status')
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0]!).toHaveTextContent('У тексті критерію є «Кожна».')
     })
   })
 })

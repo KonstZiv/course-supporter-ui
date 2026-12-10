@@ -3,11 +3,13 @@ import { clsx } from 'clsx'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import { CRITERIA_LIMITS, type CriterionFormItem } from '../../utils/criteriaRules'
+import { signWordInText } from '../../utils/signWordInText'
 import type { CriteriaWeight, CriteriaCheckMethod } from '../../types/api'
 import { MandatorySwitch } from './MandatorySwitch'
-import { PointsField } from './PointsField'
+import { PointsField, type MandatoryPointItem } from './PointsField'
 import { ConceptsPicker } from './ConceptsPicker'
 import { ScopePicker } from './ScopePicker'
+import { ScopeSignWarning } from './ScopeSignWarning'
 import { ConfirmDialog } from '../testEditor/ConfirmDialog'
 
 export interface CriterionFormProps {
@@ -16,6 +18,8 @@ export interface CriterionFormProps {
   totalCount: number
   availableConcepts: string[]
   taskType: string | null
+  criterionSign?: string | null
+  getPointSign?: (point: MandatoryPointItem) => string | null
   disabled?: boolean
   serverFieldErrors?: string[]
   saveAttempted?: boolean
@@ -35,6 +39,8 @@ export function CriterionForm({
   totalCount,
   availableConcepts,
   taskType,
+  criterionSign = null,
+  getPointSign,
   disabled = false,
   serverFieldErrors = [],
   saveAttempted = false,
@@ -363,6 +369,12 @@ export function CriterionForm({
             disabled={disabled}
             hasError={hasServerScopeError}
           />
+          {criterion.scope === 'place' && criterionSign && (
+            <ScopeSignWarning
+              kind="criterion"
+              sign={signWordInText(criterion.text, criterionSign)}
+            />
+          )}
           <p className="text-xs text-ink-muted leading-relaxed">
             {t('panel.criteria.scope.hint')}
           </p>
@@ -375,6 +387,7 @@ export function CriterionForm({
           <PointsField
             points={criterion.mandatory_points ?? []}
             onChange={(pts) => onChange({ mandatory_points: pts })}
+            getPointSign={getPointSign}
             disabled={disabled}
           />
         </div>

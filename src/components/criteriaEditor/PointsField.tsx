@@ -2,8 +2,10 @@ import { clsx } from 'clsx'
 import { Plus, Trash2 } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import { CRITERIA_LIMITS } from '../../utils/criteriaRules'
+import { signWordInText } from '../../utils/signWordInText'
 import type { ItemScope } from '../../types/api'
 import { ScopePicker } from './ScopePicker'
+import { ScopeSignWarning } from './ScopeSignWarning'
 
 export interface MandatoryPointItem {
   id?: string | null
@@ -14,6 +16,7 @@ export interface MandatoryPointItem {
 export interface PointsFieldProps {
   points: MandatoryPointItem[]
   onChange: (points: MandatoryPointItem[]) => void
+  getPointSign?: (point: MandatoryPointItem) => string | null
   disabled?: boolean
   error?: string | null
 }
@@ -25,6 +28,7 @@ export interface PointsFieldProps {
 export function PointsField({
   points,
   onChange,
+  getPointSign,
   disabled = false,
   error = null,
 }: PointsFieldProps) {
@@ -77,6 +81,8 @@ export function PointsField({
               ? t('panel.criteria.problem.tooLong', { max: CRITERIA_LIMITS.pointChars })
               : null
 
+          const pointSign = getPointSign?.(pt) ?? null
+
           return (
             <div key={pt.id ?? idx} className="space-y-1">
               <div className="flex items-center gap-2">
@@ -111,7 +117,7 @@ export function PointsField({
               {pointError && (
                 <p className="text-xs text-coral pl-7">{pointError}</p>
               )}
-              <div className="pl-7">
+              <div className="pl-7 space-y-1.5">
                 <ScopePicker
                   value={pt.scope}
                   onChange={(scope) => handleScopeChange(idx, scope)}
@@ -119,6 +125,12 @@ export function PointsField({
                   disabled={disabled}
                   compact
                 />
+                {pt.scope === 'place' && pointSign && (
+                  <ScopeSignWarning
+                    kind="point"
+                    sign={signWordInText(pt.text, pointSign)}
+                  />
+                )}
               </div>
             </div>
           )

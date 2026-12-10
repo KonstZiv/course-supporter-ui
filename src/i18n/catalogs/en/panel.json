@@ -790,6 +790,8 @@
   "panel.criteria.scope.work": "Across the whole work",
   "panel.criteria.scope.none": "Not marked",
   "panel.criteria.scope.hint": "In one place — whether it is met shows in one place of the work, for example in one function or paragraph. Across the whole work — checking it needs the whole work: how many of something there are, whether it is in every place, whether something is absent, whether two places agree. The system suggests the mark; correct it if it is inaccurate.",
+  "panel.criteria.scope.signWarning.criterion": "The criterion’s text contains “{sign}”. Criteria like this usually concern the whole work: if the student changes any part of it, the Mentor reviews the criterion again. Keep the mark “In one place of the work”?",
+  "panel.criteria.scope.signWarning.point": "The point’s text contains “{sign}”. Points like this usually concern the whole work: if the student changes any part of it, the Mentor reviews the point again. Keep the mark “In one place of the work”?",
   "panel.criteria.weight.must": "major",
   "panel.criteria.weight.should": "moderate",
   "panel.criteria.weight.may": "minor",
