@@ -474,3 +474,97 @@ describe('5.2 — the not-enough panel and the way back after buying', () => {
     expect(mockedSubmit).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('Г-62 — no stale "available" card after a submission', () => {
+  it('hides the cost card after a successful submission until a new file is picked', async () => {
+    mockedEstimate
+      .mockResolvedValueOnce(estimate({ basis: 'typical', price_units: 304, available_units: 500 }))
+      .mockResolvedValueOnce(estimate({ basis: 'file', price_units: 304, available_units: 500 }))
+      // Post-submit re-estimate before the server reserves units: still 500.
+      .mockResolvedValueOnce(estimate({ basis: 'typical', price_units: 304, available_units: 500 }))
+      // Fresh estimate after picking a new file: 196 left.
+      .mockResolvedValueOnce(estimate({ basis: 'file', price_units: 100, available_units: 196 }))
+    mockedSubmit.mockResolvedValue({ submission_id: 'sub-1', status: 'received', duplicate: false })
+
+    const { container } = renderForm()
+    expect(
+      await screen.findByText(
+        'Перевірка цього завдання коштує приблизно 304 юніти. У вас доступно 500 юнітів.',
+      ),
+    ).toBeInTheDocument()
+
+    pickFile('first.py')
+    await settle()
+    expect(
+      screen.getByText(
+        'Перевірка цього завдання коштує приблизно 304 юніти. У вас доступно 500 юнітів.',
+      ),
+    ).toBeInTheDocument()
+
+    fireEvent.click(submitBtn()!)
+    expect(await screen.findByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    await settle()
+    expect(mockedEstimate).toHaveBeenCalledTimes(3)
+    expect(screen.queryByText(/У вас доступно 500 юнітів/)).toBeNull()
+    expect(container.querySelector('.bg-sun-pale')).toBeNull()
+
+    pickFile('second.py')
+    expect(
+      await screen.findByText(
+        'Перевірка цього завдання коштує приблизно 100 юнітів. У вас доступно 196 юнітів.',
+      ),
+    ).toBeInTheDocument()
+    expect(container.querySelector('.bg-sun-pale')).not.toBeNull()
+  })
+
+  it('keeps the cost card after a duplicate response', async () => {
+    mockedEstimate.mockResolvedValue(
+      estimate({ basis: 'file', price_units: 304, available_units: 500 }),
+    )
+    mockedSubmit.mockResolvedValue({
+      submission_id: 'sub-old',
+      status: 'completed',
+      duplicate: true,
+    })
+
+    const { container } = renderForm()
+    pickFile('dup.py')
+    await screen.findByText(/У вас доступно 500 юнітів/)
+
+    fireEvent.click(submitBtn()!)
+    expect(
+      await screen.findByText('Цей файл уже подано раніше — нову спробу не створено.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/У вас доступно 500 юнітів/)).toBeInTheDocument()
+    expect(container.querySelector('.bg-sun-pale')).not.toBeNull()
+  })
+
+  it('keeps the not-enough panel after a successful submission if units are short', async () => {
+    mockedEstimate
+      .mockResolvedValueOnce(estimate({ basis: 'typical', price_units: 304, available_units: 500 }))
+      .mockResolvedValueOnce(estimate({ basis: 'file', price_units: 304, available_units: 500 }))
+      .mockResolvedValueOnce(
+        estimate({
+          basis: 'typical',
+          price_units: 304,
+          available_units: 196,
+          enough: false,
+          missing_units: 108,
+        }),
+      )
+    mockedSubmit.mockResolvedValue({ submission_id: 'sub-1', status: 'received', duplicate: false })
+
+    renderForm()
+    pickFile('first.py')
+    await screen.findByText(/У вас доступно 500 юнітів/)
+
+    fireEvent.click(submitBtn()!)
+    expect(await screen.findByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'Перевірка коштує приблизно 304 юніти, у вас 196 юнітів. Не вистачає 108 юнітів.',
+      ),
+    ).toBeInTheDocument()
+    expect(buyLink()).not.toBeNull()
+  })
+})

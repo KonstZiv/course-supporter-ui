@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import type { BillingSpendingResponse } from '../types/api'
 
 // "Витрати ДЗ" in units, from the tasks of `GET /billing/spending` (BIL-E).
@@ -20,6 +21,8 @@ vi.mock('../api/cost', () => ({
 }))
 
 import { HomeworkCostPage } from './HomeworkCostPage'
+import { LanguageProvider } from '../i18n/LanguageProvider'
+import { loadPanelLanguage } from '../i18n/panelCatalogs'
 
 const NB = '\u00a0'
 
@@ -90,20 +93,55 @@ describe('HomeworkCostPage — spending in units', () => {
     vi.useRealTimers()
   })
 
-  it('charging off: the text it had before, no tables', async () => {
+  it('charging off: the text it had before, no tables, no subtitle', async () => {
     api.billingSpending.mockResolvedValue(IDLE)
-    render(<HomeworkCostPage />)
+    const { container } = render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
     expect(await screen.findByText(IDLE_TEXT)).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { level: 1, name: 'Витрати на перевірку ДЗ' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
+    expect(container.querySelector('.page-subtitle')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
   })
 
-  it('courses with tasks; each opens into its tasks', async () => {
+  it('loading and failed states show no subtitle', async () => {
+    api.billingSpending.mockReturnValueOnce(new Promise(() => undefined))
+    const { container, unmount } = render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
+    expect(container.querySelector('.page-subtitle')).toBeNull()
+    unmount()
+
+    api.billingSpending.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const failed = render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(failed.container.querySelector('.page-subtitle')).toBeNull()
+  })
+
+  it('courses with tasks; each opens into its tasks and shows the subtitle', async () => {
     api.billingSpending.mockResolvedValue(SPENT)
-    render(<HomeworkCostPage />)
+    const { container } = render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
     const course = await screen.findByRole('button', { name: /Python для початківців/ })
+    expect(container.querySelector('.page-subtitle')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '«Гроші студентів»' })).toHaveAttribute(
+      'href',
+      '/students/money',
+    )
     expect(course).toHaveAttribute('aria-expanded', 'false')
     expect(within(course).getByText('Витрачено: 1 300 юнітів')).toBeInTheDocument()
     expect(screen.queryByText('Без завдань')).toBeNull()
@@ -124,20 +162,56 @@ describe('HomeworkCostPage — spending in units', () => {
     expect(within(table).getByRole('rowheader', { name: 'Тест: змінні' })).toBeInTheDocument()
   })
 
-  it('a month without homework spending says so', async () => {
+  it('a month without homework spending explains what counts and links to students money', async () => {
     api.billingSpending.mockResolvedValue({
       ...SPENT,
       courses: [SPENT.courses[1]!],
     })
-    render(<HomeworkCostPage />)
+    render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
     expect(
-      await screen.findByText('За цей місяць витрат на домашні завдання немає.'),
+      await screen.findByText('За цей місяць ви не платили за домашні завдання.'),
     ).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: '«Гроші студентів»' })
+    expect(link).toHaveAttribute('href', '/students/money')
+    expect(link.closest('.page-subtitle')).toHaveTextContent(
+      'Тут — лише юніти, списані з вашого пакета.',
+    )
+  })
+
+  it('in English: shows the subtitle with link and empty-month explanation', async () => {
+    await loadPanelLanguage('en')
+    api.billingSpending.mockResolvedValue({
+      ...SPENT,
+      courses: [SPENT.courses[1]!],
+    })
+    render(
+      <MemoryRouter>
+        <LanguageProvider language="en">
+          <HomeworkCostPage />
+        </LanguageProvider>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByText('You paid nothing for homework this month.'),
+    ).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: '“Students\' money”' })
+    expect(link).toHaveAttribute('href', '/students/money')
+    expect(link.closest('.page-subtitle')).toHaveTextContent(
+      'Only units charged to your package are here.',
+    )
   })
 
   it('the month switch asks for the bounds of the month shown', async () => {
     api.billingSpending.mockResolvedValue(SPENT)
-    render(<HomeworkCostPage />)
+    render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
     await screen.findByRole('button', { name: /Python для початківців/ })
     expect(api.billingSpending).toHaveBeenCalledWith('2026-11-01', '2026-11-30')
     expect(screen.getByRole('button', { name: 'Наступний місяць' })).toBeDisabled()
@@ -149,7 +223,11 @@ describe('HomeworkCostPage — spending in units', () => {
 
   it('shows no money, and never asks the dollar report', async () => {
     api.billingSpending.mockResolvedValue(SPENT)
-    const { container } = render(<HomeworkCostPage />)
+    const { container } = render(
+      <MemoryRouter>
+        <HomeworkCostPage />
+      </MemoryRouter>,
+    )
     fireEvent.click(await screen.findByRole('button', { name: /Python для початківців/ }))
     const text = container.textContent ?? ''
     expect(text).not.toContain('$')

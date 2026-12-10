@@ -97,10 +97,11 @@ describe('CostPage — spending in units', () => {
 
   it('the month, the totals and the table of courses', async () => {
     api.billingSpending.mockResolvedValue(SPENT)
-    render(<CostPage />)
+    const { container } = render(<CostPage />)
     expect(
       await screen.findByText('Витрачено за листопад 2026: 1 820 юнітів.'),
     ).toBeInTheDocument()
+    expect(container.querySelector('.page-subtitle')).toBeNull()
     expect(
       screen.getByText('Покрито платформою або за домовленістю: 40 юнітів.'),
     ).toBeInTheDocument()
