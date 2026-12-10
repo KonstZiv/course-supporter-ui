@@ -82,6 +82,10 @@ export function PortalSubmitForm({
   // Remounts the file input so a cleared field really is empty, and so picking
   // the SAME file again still fires a change event.
   const [pickerKey, setPickerKey] = useState(0)
+  // After a non-duplicate submission the server reserves units asynchronously,
+  // so the immediate file-less estimate can still carry the pre-reserve balance.
+  // Hide the cost card until the student picks a new file.
+  const [sentAwaitingFile, setSentAwaitingFile] = useState(false)
 
   // The reader's language — not the review's (``language`` above).
   const uiLanguage = useLanguage()
@@ -148,7 +152,9 @@ export function PortalSubmitForm({
   const noteCounterId = useId()
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFile(e.target.files?.[0] ?? null)
+    const next = e.target.files?.[0] ?? null
+    setFile(next)
+    if (next !== null) setSentAwaitingFile(false)
     setState('idle')
     setMessage('')
     setSentId(null)
@@ -204,6 +210,7 @@ export function PortalSubmitForm({
       } else {
         setState('success')
         setMessage(t('portal.submit.sent'))
+        setSentAwaitingFile(true)
         // The work is sent; the form is not a record of it. Leaving the file,
         // the note and an enabled button behind invites a second identical
         // submission that only the server's hash check refuses.
@@ -330,7 +337,9 @@ export function PortalSubmitForm({
             {cost.text}
           </div>
         )}
-        {cost.kind === 'card' && <CostCard text={cost.text} nowEnough={cost.nowEnough} />}
+        {cost.kind === 'card' && !sentAwaitingFile && (
+          <CostCard text={cost.text} nowEnough={cost.nowEnough} />
+        )}
       </div>
       {message && (
         <div className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}>

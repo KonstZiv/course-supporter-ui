@@ -15,10 +15,13 @@ import { useLanguage } from '../../i18n/LanguageContext'
  */
 export function SpendingFrame({
   title,
+  subtitle,
   idle,
   children,
 }: {
   title: string
+  /** Optional subtitle shown under the title row once charging is active. */
+  subtitle?: React.ReactNode
   /** What the page says while the platform charges no units. */
   idle: React.ReactNode
   children: (spending: BillingSpendingResponse, month: Month) => React.ReactNode
@@ -34,11 +37,16 @@ export function SpendingFrame({
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-title">{title}</h1>
-        {/* Nothing to choose between while every month is empty. */}
-        {charging !== false && (
-          <MonthPicker month={month} current={current} onChange={setMonth} />
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="page-title">{title}</h1>
+          {/* Nothing to choose between while every month is empty. */}
+          {charging !== false && (
+            <MonthPicker month={month} current={current} onChange={setMonth} />
+          )}
+        </div>
+        {subtitle && charging === true && (
+          <p className="page-subtitle">{subtitle}</p>
         )}
       </div>
 
