@@ -4,7 +4,6 @@ import {
   availableLine,
   ceilingEnough,
   ceilingShort,
-  costOverReserve,
   expiringReminder,
   lowReminder,
   pricedEnough,
@@ -78,7 +77,6 @@ const SENTENCES = [
   availableLine('uk', 120, null),
   lowReminder('uk', 2),
   expiringReminder('uk', 500, '2026-12-01'),
-  costOverReserve('uk', 5, 2),
   zeroUnitsReminder('uk', SAMPLE_NUMBERS),
   zeroUnitsReminder('uk', null),
 ]

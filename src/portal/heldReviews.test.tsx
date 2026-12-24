@@ -15,7 +15,7 @@ import type {
 
 // Stage 2b, 5.3 and 5.5: a review that waits for units says whose — in the
 // tree, in the list and in the detail alike — and a review that cost more
-// than its reserve says so above the review.
+// than its reserve says nothing about it (operator, 20.12).
 
 vi.mock('./api/portalClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api/portalClient')>()
@@ -144,25 +144,15 @@ describe('6.3 — a review that cost more than its reserve', () => {
     ...(note === undefined ? {} : { billing_note: note }),
   })
 
-  it.each([
-    [2, 1, 'Фактична вартість (2 юніти) перевищила резерв (1 юніт). Рецензію надано повністю. ' +
-      'Списано 1 юніт — стільки було зарезервовано; решту вартості бере на себе платформа.'],
-    [5, 2, 'Фактична вартість (5 юнітів) перевищила резерв (2 юніти). Рецензію надано повністю. ' +
-      'Списано 2 юніти — стільки було зарезервовано; решту вартості бере на себе платформа.'],
-    [7, 5, 'Фактична вартість (7 юнітів) перевищила резерв (5 юнітів). Рецензію надано повністю. ' +
-      'Списано 5 юнітів — стільки було зарезервовано; решту вартості бере на себе платформа.'],
-  ])('cost %i over a reserve of %i → the sentence, word for word, above the review', async (cost, charged, text) => {
+  it('a note of the kind cost_over_reserve shows nothing', async () => {
     mockedSubmission.mockResolvedValue(
-      detail({ kind: 'cost_over_reserve', cost_units: cost, charged_units: charged }),
+      detail({ kind: 'cost_over_reserve', cost_units: 5, charged_units: 2 }),
     )
     render(<PortalReviewDetail row={reviewed} />)
-    const note = await screen.findByText(text)
-    expect(note).toHaveAttribute('role', 'note')
-    expect(note.className).not.toMatch(/coral/)
-    expect(note.querySelector('svg')).toBeNull()
-    // Above the review.
-    const review = screen.getByText('Рецензія')
-    expect(note.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('Рецензія')).toBeInTheDocument())
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.queryByText(/перевищила резерв/)).toBeNull()
+    expect(screen.queryByText(/бере на себе платформа/)).toBeNull()
   })
 
   it.each([

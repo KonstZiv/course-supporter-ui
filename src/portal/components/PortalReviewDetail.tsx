@@ -6,7 +6,6 @@ import { portalApi, PortalApiError } from '../api/portalClient'
 import type {
   FeedbackTouch,
   FeedbackValue,
-  PortalBillingNote,
   PortalDeltaReceipt,
   PortalNotOpened,
   PortalSubmissionDetail,
@@ -25,7 +24,6 @@ import {
 } from '../rejectionReasons'
 import { encodingDisplayName, shouldReportEncoding } from '../encodingNames'
 import { touchErrorMessage } from '../submissionCodes'
-import { costOverReserve } from '../unitsTexts'
 import { BuyUnitsLink } from './billing/UnitsCost'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { Message } from '../../i18n/Message'
@@ -127,19 +125,6 @@ function RecoveredEncodingBlock({ encoding }: { encoding: string | null }) {
           name: (chunks) => <span className="font-medium text-ink">{chunks}</span>,
         }}
       />
-    </div>
-  )
-}
-
-// Notification 6.3 (BIL-E): the review cost more than the units held for it.
-// Informative, not an error: the review is whole, the student paid the reserve
-// and no more. Only for the kind this build knows; any other says nothing.
-function BillingNote({ note }: { note: PortalBillingNote | null }) {
-  const language = useLanguage()
-  if (note?.kind !== 'cost_over_reserve') return null
-  return (
-    <div role="note" className="p-3 rounded-xl bg-canvas-dark/40 text-sm text-ink">
-      {costOverReserve(language, note.cost_units, note.charged_units)}
     </div>
   )
 }
@@ -342,7 +327,6 @@ export function PortalReviewDetail({ row }: { row: PortalSubmissionListItem }) {
     <div className="space-y-3">
       <RecoveredEncodingBlock encoding={row.recovered_encoding} />
       <NotOpenedBlock entries={row.not_opened} />
-      <BillingNote note={detail.billing_note ?? null} />
       {detail.score !== null && (
         <div className="flex items-center gap-2 text-sm">
           <span className="font-medium text-ink">{detail.score}/100</span>
