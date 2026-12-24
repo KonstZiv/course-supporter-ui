@@ -357,12 +357,12 @@ export interface PortalSubmissionDetail extends PortalSubmissionListItem {
   // Notification 6.3 (BIL-E): the review cost more than the units held for it,
   // and the platform took the rest. Null otherwise, and always when the author
   // pays. Optional, as the server's schema has it (a default, not required).
+  // The portal reads this field but does not show it (operator, 20.12).
   billing_note?: PortalBillingNote | null
 }
 
-// ``PortalBillingNote`` of the backend. One kind today; the screen shows the
-// note only for the kind it knows, so a newer kind says nothing rather than
-// something wrong.
+// ``PortalBillingNote`` of the backend. One kind today. Kept because the
+// server sends it; no screen of the portal shows it (operator, 20.12).
 export interface PortalBillingNote {
   kind: 'cost_over_reserve'
   // F: what the review cost, in units.

@@ -1,9 +1,8 @@
 // What the portal says about units around a student's work (BIL-E, stage 2b):
-// the price before a submission, the panel when units are short, the
-// reminders of "Мої курси" and "Юніти", and the note of a review that cost
-// more than its reserve. A pure module: the sentences with numbers in them,
-// built from the catalog (`portal.units.*`); a sentence without numbers is
-// read by its key where it is shown.
+// the price before a submission, the panel when units are short, and the
+// reminders of "Мої курси" and "Юніти". A pure module: the sentences with
+// numbers in them, built from the catalog (`portal.units.*`); a sentence
+// without numbers is read by its key where it is shown.
 
 import type { Language } from '../i18n/languages'
 import { translate } from '../i18n/translate'
@@ -161,18 +160,5 @@ export function zeroUnitsReminder(
     package: formatUnits(language, numbers.packageUnits),
     low: formatNumber(language, numbers.low),
     high: numbers.high,
-  })
-}
-
-// ── A review that cost more than its reserve (6.3) ────────────────────
-
-export function costOverReserve(
-  language: Language,
-  costUnits: number,
-  chargedUnits: number,
-): string {
-  return translate(language, 'portal.units.costOverReserve', {
-    cost: formatUnits(language, costUnits),
-    charged: formatUnits(language, chargedUnits),
   })
 }
