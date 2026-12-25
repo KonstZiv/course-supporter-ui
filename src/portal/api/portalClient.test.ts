@@ -6,6 +6,7 @@ import {
   PortalApiError,
   refusedSignupId,
 } from './portalClient'
+import { RECOVERY_EMAIL_SAVED } from '../signInReturn'
 import { usePortalSession } from '../stores/session'
 import { useServiceStatus } from '../../serviceStatus/store'
 
@@ -248,13 +249,15 @@ describe('portalApi recovery (R3: public + protected JSON POST)', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    const res = await portalApi.setRecoveryEmail({ email: 'a@b.com' })
+    const req = { email: 'a@b.com', current_password: 'secret' }
+    const res = await portalApi.setRecoveryEmail(req)
     expect(res).toEqual(body)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toContain('/api/v1/portal/recovery-email')
     const headers = init.headers as Record<string, string>
     expect(headers.Authorization).toBe('Bearer jwt')
     expect(headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(init.body as string)).toEqual(req)
   })
 
   it('setRecoveryEmail inherits the 401-clear-redirect contract', async () => {
@@ -491,6 +494,20 @@ describe('portalApi billing (the student units)', () => {
     await expect(portalApi.billingBalance()).rejects.toBeInstanceOf(PortalApiError)
     expect(assign).toHaveBeenCalledWith(
       `/${T}/login?next=${encodeURIComponent(`/${T}/billing?checkout=abc`)}`,
+    )
+    expect(usePortalSession.getState().token).toBeNull()
+  })
+
+  it('a 401 of a call with a notice hands the notice to the sign-in page', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, pathname: `/${T}/home`, search: '', assign })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 401, json: () => Promise.resolve(null) }),
+    )
+    await expect(portalApi.me(RECOVERY_EMAIL_SAVED)).rejects.toMatchObject({ status: 401 })
+    expect(assign).toHaveBeenCalledWith(
+      `/${T}/login?next=${encodeURIComponent(`/${T}/home`)}&notice=recovery-email-saved`,
     )
     expect(usePortalSession.getState().token).toBeNull()
   })
