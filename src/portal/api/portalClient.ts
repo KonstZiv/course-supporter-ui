@@ -1,5 +1,5 @@
 import { usePortalSession } from '../stores/session'
-import { loginAddress } from '../signInReturn'
+import { loginAddress, type SignInNotice } from '../signInReturn'
 import {
   reportHttpFailure,
   reportNetworkError,
@@ -89,15 +89,15 @@ export class PortalApiError extends Error {
 // the current page as ``next`` so sign-in brings the student back to it
 // (``signInReturn``). Uses a full-page navigation because the client lives
 // outside the React tree. The guard avoids a redirect loop when already on
-// the login page.
-function redirectToLogin(tenantId: string | null): void {
+// the login page. ``notice`` — what the login page says of the reason.
+function redirectToLogin(tenantId: string | null, notice?: SignInNotice): void {
   const { pathname, search } = window.location
   if (!tenantId) {
     if (pathname !== '/') window.location.assign('/')
     return
   }
   if (pathname !== loginAddress(tenantId)) {
-    window.location.assign(loginAddress(tenantId, pathname + search))
+    window.location.assign(loginAddress(tenantId, pathname + search, notice))
   }
 }
 
@@ -221,6 +221,7 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
 async function authFetch<T>(
   path: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
+  signInNotice?: SignInNotice,
 ): Promise<T> {
   const { token, tenantId } = usePortalSession.getState()
   if (!token) {
@@ -239,7 +240,7 @@ async function authFetch<T>(
   }
   if (res.status === 401) {
     usePortalSession.getState().clear()
-    redirectToLogin(tenantId)
+    redirectToLogin(tenantId, signInNotice)
     throw new PortalApiError(401, 'Portal session expired')
   }
   if (!res.ok) {
@@ -290,7 +291,10 @@ function sendAuthJson<T>(
 const postAuthJson = <T>(path: string, body: unknown) => sendAuthJson<T>('POST', path, body)
 
 export const portalApi = {
-  me: () => authGet<PortalMe>('/api/v1/portal/me'),
+  // ``signInNotice`` — what the login page says when this call finds the
+  // session over.
+  me: (signInNotice?: SignInNotice) =>
+    authFetch<PortalMe>('/api/v1/portal/me', {}, signInNotice),
   // Г-1: the language of the pages, kept in the student's account. The server
   // answers with what it now keeps, in three letters ("eng").
   setInterfaceLanguage: (language: string) =>
@@ -383,7 +387,10 @@ export const portalApi = {
   confirmEmail: (req: ConfirmRecoveryEmailRequest) =>
     postPublicJson('/api/v1/portal/recovery-email/confirm', req),
   // Protected — set/change the recovery email (also the resend mechanism:
-  // re-POSTing burns the old confirm token and mails a fresh link).
+  // re-POSTing burns the old confirm token and mails a fresh link). Another
+  // address than the stored one needs ``current_password`` and ends every
+  // session of the student, this one too; a refusal of the password is a 403
+  // with a code — read it with ``doorRefusal``.
   setRecoveryEmail: (req: RecoveryEmailRequest) =>
     postAuthJson<RecoveryEmailResponse>('/api/v1/portal/recovery-email', req),
   // Open courses (O-1). Public: the course of a link, the signup, a new link,

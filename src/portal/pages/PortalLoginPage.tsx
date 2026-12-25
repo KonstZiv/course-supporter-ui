@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Link,
   Navigate,
@@ -12,7 +12,8 @@ import { portalLogin, PortalApiError } from '../api/portalClient'
 import { isUuid } from '../uuid'
 import { InvalidPortalLink } from '../components/InvalidPortalLink'
 import { PublicPage } from '../components/PublicPage'
-import { afterSignIn, nextOf } from '../signInReturn'
+import { FormSuccess } from '../components/PublicShell'
+import { afterSignIn, nextOf, noticeOf, withoutNotice } from '../signInReturn'
 import { emailLoginAddress } from '../openCourses'
 import { useT } from '../../i18n/LanguageContext'
 import { applySignInLanguage } from '../stores/language'
@@ -24,7 +25,8 @@ import { isServiceUpdatingBody } from '../../serviceStatus/store'
 // student is known. Mirrors the author LoginPage's raw-fetch approach (the
 // bearer client cannot be used pre-token). Sign-in leads back to the address
 // the student was opening (``next``) when it is a page of this tenant's
-// portal, else home.
+// portal, else home. A ``notice`` in the address says why the sign-in is asked
+// for; it is shown once and taken out, since the page asks to keep its address.
 export function PortalLoginPage() {
   const { tenantId } = useParams()
   const t = useT()
@@ -32,12 +34,17 @@ export function PortalLoginPage() {
   const sessionTenant = usePortalSession((s) => s.tenantId)
   const setSession = usePortalSession((s) => s.setSession)
   const navigate = useNavigate()
-  const [search] = useSearchParams()
+  const [search, setSearch] = useSearchParams()
+  const [notice] = useState(() => noticeOf(search))
 
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (noticeOf(search) !== null) setSearch(withoutNotice(search), { replace: true })
+  }, [search, setSearch])
 
   if (!isUuid(tenantId)) {
     return <InvalidPortalLink />
@@ -104,6 +111,10 @@ export function PortalLoginPage() {
         <h2 className="font-display text-2xl text-ink mb-2">{t('portal.login.title')}</h2>
         <p className="text-ink-muted mb-2">{t('portal.login.lead')}</p>
         <p className="text-ink-muted mb-8">{t('portal.login.saveAddress')}</p>
+
+        {notice !== null && (
+          <FormSuccess className="mb-6">{t('portal.login.recoveryEmailSaved')}</FormSuccess>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

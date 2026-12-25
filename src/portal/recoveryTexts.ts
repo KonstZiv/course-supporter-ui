@@ -21,6 +21,9 @@ const FLOW_ERRORS: Record<string, MessageKey> = {
   invalidEmail: 'portal.recovery.error.invalidEmail',
   weakPassword: 'portal.recovery.reset.tooShort',
   missingToken: 'portal.recovery.error.missingToken',
+  passwordRequired: 'portal.recovery.error.passwordRequired',
+  passwordWrong: 'portal.recovery.error.passwordWrong',
+  passwordAttempts: 'portal.recovery.error.passwordAttempts',
   network: 'portal.recovery.error.network',
 }
 

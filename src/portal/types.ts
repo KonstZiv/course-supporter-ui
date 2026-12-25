@@ -589,10 +589,13 @@ export interface ReviewStructureV1 {
 // Protected set/change of the recovery email (POST /portal/recovery-email).
 export interface RecoveryEmailRequest {
   email: string
+  // Needed for another address than the stored one (the first one too); left
+  // out when the confirm link is asked for again.
+  current_password?: string
 }
 
-// The refreshed recovery-email state after a set/change (setting always resets
-// ``recovery_email_confirmed`` to false and re-sends a confirm link).
+// The recovery-email state after the request: another address is unconfirmed
+// until its mailed link is used.
 export interface RecoveryEmailResponse {
   recovery_email: string
   recovery_email_confirmed: boolean

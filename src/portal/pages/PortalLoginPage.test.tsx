@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { PortalLoginPage } from './PortalLoginPage'
 import { usePortalSession } from '../stores/session'
+import { loginAddress, RECOVERY_EMAIL_SAVED } from '../signInReturn'
 import { portalLogin, PortalApiError } from '../api/portalClient'
 
 // Keep the real PortalApiError (the page's catch uses ``instanceof``); mock
@@ -137,6 +138,43 @@ describe('PortalLoginPage', () => {
     })
     renderAt(`/${TENANT_A}/login`)
     expect(screen.getByText('HOME PAGE')).toBeInTheDocument()
+  })
+
+  describe('the notice', () => {
+    const NOTICE = 'Резервну пошту збережено. Для безпеки увійдіть знову.'
+
+    function AddressProbe() {
+      const { pathname, search } = useLocation()
+      return <div data-testid="address">{pathname + search}</div>
+    }
+
+    function renderLogin(path: string) {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <AddressProbe />
+          <Routes>
+            <Route path="/:tenantId/login" element={<PortalLoginPage />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    }
+
+    it('says why the sign-in is asked for, and leaves the address clean, next kept', async () => {
+      const home = `/${TENANT_A}/home`
+      renderLogin(loginAddress(TENANT_A, home, RECOVERY_EMAIL_SAVED))
+      await waitFor(() =>
+        expect(screen.getByTestId('address')).toHaveTextContent(
+          loginAddress(TENANT_A, home),
+        ),
+      )
+      expect(screen.getByTestId('address')).not.toHaveTextContent('notice')
+      expect(screen.getByRole('status')).toHaveTextContent(NOTICE)
+    })
+
+    it.each(['', '?notice=anything'])('says nothing for "%s"', (query) => {
+      renderLogin(`/${TENANT_A}/login${query}`)
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
   })
 
   describe('the way back (next)', () => {

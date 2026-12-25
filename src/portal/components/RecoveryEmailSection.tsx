@@ -1,17 +1,41 @@
 import { useEffect, useState } from 'react'
 import { Mail, CheckCircle2, Clock, AlertCircle, Loader2 } from 'lucide-react'
-import { portalApi, PortalApiError } from '../api/portalClient'
+import { doorRefusal, portalApi, PortalApiError } from '../api/portalClient'
 import type { PortalMe } from '../types'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { flowError } from '../recoveryTexts'
 import { isEmailShaped } from '../emailShape'
+import { RECOVERY_EMAIL_SAVED } from '../signInReturn'
+
+// The server's codes of a refused password (403) → ``recoveryTexts`` key.
+const PASSWORD_REFUSALS: Record<string, string> = {
+  current_password_required: 'passwordRequired',
+  current_password_wrong: 'passwordWrong',
+}
+
+const isSessionOver = (err: unknown) =>
+  err instanceof PortalApiError && err.status === 401
+
+// A changed address ends every session of the student, this one included. Ask
+// the server at once instead of leaving the next click to find out: a 401 makes
+// the client lead to the login page, which says why. A server that keeps the
+// session answers as usual; any other failure is not about the saved address.
+async function sessionEnded(): Promise<boolean> {
+  try {
+    await portalApi.me(RECOVERY_EMAIL_SAVED)
+    return false
+  } catch (err) {
+    return isSessionOver(err)
+  }
+}
 
 // Recovery-email management, inline on the portal home (ratify A: a card below
 // the courses, its own component). The /me fetch is encapsulated HERE — the home
 // page itself keeps its "no /me round-trip" stance; this section is the local
 // exception that needs the recovery state. Set/change POSTs the recovery email
-// (which resets confirmed → false and mails a confirm link); "resend" re-POSTs
-// the same address (the backend burns the old token and mails a fresh link).
+// with the current password (the new address is unconfirmed until its mailed
+// link is used); "resend" re-POSTs the same address, which needs no password
+// (the backend burns the old token and mails a fresh link).
 export function RecoveryEmailSection() {
   const language = useLanguage()
   const t = useT()
@@ -20,6 +44,8 @@ export function RecoveryEmailSection() {
 
   const [editing, setEditing] = useState(false)
   const [emailInput, setEmailInput] = useState('')
+  const [password, setPassword] = useState('')
+  const [passwordError, setPasswordError] = useState('')
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
 
@@ -34,31 +60,42 @@ export function RecoveryEmailSection() {
       .catch((err) => {
         // 401 is handled inside the client (clear + redirect); anything else is
         // a soft error on this section.
-        if (!(err instanceof PortalApiError && err.status === 401)) {
-          setLoadError(true)
-        }
+        if (!isSessionOver(err)) setLoadError(true)
       })
   }, [])
 
   const openForm = (prefill: string) => {
     setEmailInput(prefill)
+    setPassword('')
+    setPasswordError('')
     setFormError('')
     setResent(false)
     setResendError('')
     setEditing(true)
   }
 
+  // Another address than the stored one, the first one too.
+  const email = emailInput.trim()
+  const changing = email !== me?.recovery_email
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    const email = emailInput.trim()
+    setFormError('')
+    setPasswordError('')
     if (!isEmailShaped(email)) {
       setFormError(flowError(language, 'invalidEmail'))
       return
     }
+    if (changing && !password) {
+      setPasswordError(flowError(language, 'passwordRequired'))
+      return
+    }
     setSaving(true)
-    setFormError('')
     try {
-      const res = await portalApi.setRecoveryEmail({ email })
+      const res = await portalApi.setRecoveryEmail(
+        changing ? { email, current_password: password } : { email },
+      )
+      if (changing && (await sessionEnded())) return
       setMe((prev) =>
         prev
           ? {
@@ -70,7 +107,14 @@ export function RecoveryEmailSection() {
       )
       setEditing(false)
     } catch (err) {
-      if (err instanceof PortalApiError && err.status === 422) {
+      const refusal = PASSWORD_REFUSALS[doorRefusal(err)?.code ?? '']
+      if (isSessionOver(err)) {
+        // The client is already leading to the login page.
+      } else if (refusal) {
+        setPasswordError(flowError(language, refusal))
+      } else if (err instanceof PortalApiError && err.status === 429) {
+        setFormError(flowError(language, 'passwordAttempts'))
+      } else if (err instanceof PortalApiError && err.status === 422) {
         setFormError(flowError(language, 'invalidEmail'))
       } else {
         setFormError(flowError(language, 'network'))
@@ -92,9 +136,7 @@ export function RecoveryEmailSection() {
       // An explicit user action must give feedback (mirror of handleSave). A
       // 401 is handled inside the client (clear + redirect); anything else
       // surfaces a network error while the pending state + affordances stay.
-      if (!(err instanceof PortalApiError && err.status === 401)) {
-        setResendError(flowError(language, 'network'))
-      }
+      if (!isSessionOver(err)) setResendError(flowError(language, 'network'))
     } finally {
       setResending(false)
     }
@@ -147,6 +189,35 @@ export function RecoveryEmailSection() {
             autoFocus
           />
         </div>
+        {changing && (
+          <div>
+            <label
+              htmlFor="recovery-current-password"
+              className="block text-sm font-medium text-ink mb-1.5"
+            >
+              {t('portal.recovery.section.passwordLabel')}
+            </label>
+            <input
+              id="recovery-current-password"
+              type="password"
+              autoComplete="current-password"
+              className="input"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={passwordError !== '' || undefined}
+              aria-describedby={passwordError ? 'recovery-current-password-error' : undefined}
+            />
+            {passwordError && (
+              <p
+                id="recovery-current-password-error"
+                role="alert"
+                className="mt-1.5 text-sm text-coral"
+              >
+                {passwordError}
+              </p>
+            )}
+          </div>
+        )}
         {formError && (
           <div className="flex items-start gap-2 p-2.5 rounded-xl bg-coral-pale text-coral text-sm">
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
