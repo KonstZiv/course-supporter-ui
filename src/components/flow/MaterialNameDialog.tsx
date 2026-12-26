@@ -52,6 +52,15 @@ export function MaterialNameDialog({
 
   const isTest = material.source_type === 'test_object'
   const title = name.trim() || null
+  // Whole sentences, each only where it is true: students do not see a
+  // methodological material, and a test's field cannot be left empty.
+  const hint = [
+    material.material_role !== 'methodological' &&
+      t('panel.flow.detail.nameSeenByStudents'),
+    !isTest && t('panel.flow.detail.nameLeftEmpty'),
+  ]
+    .filter(Boolean)
+    .join(' ')
   const canSave = !saving && (title !== null || !isTest)
 
   // Not while a save is on its way: its answer would have nowhere to show.
@@ -115,9 +124,7 @@ export function MaterialNameDialog({
           </div>
         )}
         <p id={hintId} className="text-sm text-ink-muted mt-2 mb-4">
-          {isTest
-            ? t('panel.flow.detail.nameSeenByStudents')
-            : t('panel.flow.detail.nameHint')}
+          {hint}
         </p>
         <div className="flex justify-end gap-2">
           <button

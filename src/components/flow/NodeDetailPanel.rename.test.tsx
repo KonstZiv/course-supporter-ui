@@ -19,9 +19,8 @@ vi.mock('react-router-dom', async (importOriginal) => ({
 const OPEN = 'Змінити назву'
 const FIELD = 'Назва матеріалу'
 const SEEN = 'Цю назву бачать студенти.'
-const HINT =
-  'Цю назву бачать студенти. Якщо лишити поле порожнім, назву складе ' +
-  'платформа за змістом матеріалу.'
+const EMPTY =
+  'Якщо лишити поле порожнім, назву складе платформа за змістом матеріалу.'
 const FORBIDDEN =
   'У назві є недопустимі символи. Приберіть їх і спробуйте ще раз.'
 const LENGTH = 'Назва має бути в один рядок, від 1 до 200 знаків.'
@@ -109,9 +108,22 @@ describe('NodeDetailPanel — the author renames a material', () => {
   })
 
   it("opens with the author's own name in the field", () => {
-    const { field, dialog } = openWindow({ ...LECTURE, title: 'Лекція 1' })
+    const { field } = openWindow({ ...LECTURE, title: 'Лекція 1' })
     expect(field).toHaveValue('Лекція 1')
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument()
+  })
+
+  // Students do not see a methodological material; a test has no automatic name.
+  it.each([
+    ['an educational material: both sentences', LECTURE, `${SEEN} ${EMPTY}`],
+    [
+      'a methodological material: nothing about students',
+      { ...LECTURE, material_role: 'methodological' as const },
+      EMPTY,
+    ],
+    ['a test: nothing about an empty field', TEST, SEEN],
+  ])('the hint of %s', (_, material, hint) => {
+    const { field } = openWindow(material)
+    expect(field).toHaveAccessibleDescription(hint)
   })
 
   it.each([
@@ -144,9 +156,8 @@ describe('NodeDetailPanel — the author renames a material', () => {
   })
 
   it('a test keeps a name: an empty field cannot be saved', () => {
-    const { field, save, dialog } = openWindow(TEST)
+    const { field, save } = openWindow(TEST)
     expect(field).toHaveValue('Тест про змінні')
-    expect(within(dialog).getByText(SEEN)).toBeInTheDocument()
     expect(save).toBeEnabled()
 
     fireEvent.change(field, { target: { value: '   ' } })
