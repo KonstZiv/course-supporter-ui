@@ -108,8 +108,12 @@ export interface AuthoredDocumentSummary {
   task_type: AssignmentType | null
   order: number
   filename: string | null
-  // The name both trees show (task 07b); null for a document without one.
+  // The name the author gave (task 07b); null for a document without one.
   title: string | null
+  // The automatic name and the description, from the active summary; null
+  // without one. Optional: an older backend does not send them.
+  summary_title?: string | null
+  summary_description?: string | null
   source_url: string
   language: string | null
   state: DocumentState
@@ -260,8 +264,12 @@ export interface AuthoredDocumentResponse {
   task_type: AssignmentType | null
   order: number
   filename: string | null
-  // The name both trees show (task 07b); null for a document without one.
+  // The name the author gave (task 07b); null for a document without one.
   title: string | null
+  // The automatic name and the description, from the active summary; null
+  // without one. Optional: an older backend does not send them.
+  summary_title?: string | null
+  summary_description?: string | null
   source_url: string
   language: string | null
   state: DocumentState

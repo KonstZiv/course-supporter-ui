@@ -117,6 +117,8 @@ export const documentsApi = {
     patch: {
       material_role?: MaterialRole
       task_type?: AssignmentType | null
+      // The author's own name; ``null`` gives the automatic one back.
+      title?: string | null
     },
   ) =>
     api.patch<AuthoredDocumentResponse>(

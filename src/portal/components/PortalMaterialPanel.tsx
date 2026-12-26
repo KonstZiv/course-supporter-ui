@@ -177,6 +177,15 @@ export function PortalMaterialPanel({
         </header>
 
         <div className="px-6 py-5 overflow-auto">
+          {/* In the scrolling part: a long one must not push the material out. */}
+          {item.description?.trim() && (
+            <p
+              data-testid="material-description"
+              className="mb-5 text-sm text-ink-light whitespace-pre-line break-words"
+            >
+              {item.description}
+            </p>
+          )}
           {media === null && !error && (
             <div className="flex items-center justify-center gap-2 text-ink-muted py-12">
               <Loader2 size={18} className="animate-spin" />
