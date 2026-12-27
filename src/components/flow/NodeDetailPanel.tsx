@@ -16,7 +16,7 @@ import { DocumentStructureBlock } from './DocumentStructureBlock'
 import { UploadConfirmDialog } from '../ui/UploadConfirmDialog'
 import { ProjectBaseSection } from './ProjectBaseSection'
 import { sourceTypeMeta } from '../../utils/sourceTypeIcon'
-import { documentLabel } from '../../utils/documentLabel'
+import { documentLabel, documentSource } from '../../utils/documentLabel'
 import { newTestPath, testEditorPath } from '../../utils/testAddress'
 import { criteriaEditorPath } from '../../utils/criteriaAddress'
 import { authoredRejectionMessage } from '../../utils/apiError'
@@ -67,6 +67,13 @@ import type {
 
 const iconMap: Record<string, typeof FileText> = {
   FileText, Video, FileImage, Globe, AudioLines, ListChecks, File: FileIcon,
+}
+
+const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
+  test: 'panel.upload.taskType.test.label',
+  short_task: 'panel.upload.taskType.shortTask.label',
+  task: 'panel.upload.taskType.task.label',
+  project: 'panel.upload.taskType.project.label',
 }
 
 /* ── Main panel ── */
@@ -574,6 +581,12 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             // toolbar shows them (``changed`` is two); none when the tree does
             // not say (an older backend, an unread state).
             const testChips = isTest ? testStateChips(language, mat.test_state) : []
+            const source = documentSource(mat)
+            const kindLine = source ? `${meta.label} · ${source}` : meta.label
+            // A test written in the system already says «Тест» as its kind.
+            const taskTypeLabel = mat.task_type
+              ? t(TASK_TYPE_KEYS[mat.task_type])
+              : null
             // Д1: the live job of THIS material from the shared store (anchor =
             // material_id). Its movement/duration is the same the strip shows.
             const liveJob = workItems.find(
@@ -591,6 +604,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-ink truncate">
                     {documentLabel(mat)}
+                  </p>
+                  <p className="text-xs text-ink-muted truncate" title={kindLine}>
+                    {kindLine}
                   </p>
                   {/* Д9: below the panel's narrow width the status badge, the
                       role toggle and the confirm-roles button overran the right
@@ -617,6 +633,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                       >
                         {isMethodological ? t('panel.flow.detail.roleMethodological') : t('panel.flow.detail.roleEducational')}
                       </button>
+                    )}
+                    {taskTypeLabel && taskTypeLabel !== meta.label && (
+                      <Chip tone="neutral">{taskTypeLabel}</Chip>
                     )}
                     {isTest && (
                       <button

@@ -24,3 +24,19 @@ export function documentLabel(
     document.source_type
   )
 }
+
+/**
+ * What a document came from, for the line under its name: the file name, else
+ * the address of a link without its scheme. Null when there is neither (a test
+ * written in the system) or the name above already says it.
+ */
+export function documentSource(
+  document: Parameters<typeof documentLabel>[0],
+): string | null {
+  const link = /^https?:\/\//i.test(document.source_url)
+    ? document.source_url
+    : null
+  const source = document.filename || link
+  if (!source || source === documentLabel(document)) return null
+  return source === link ? link.replace(/^https?:\/\//i, '') : source
+}
