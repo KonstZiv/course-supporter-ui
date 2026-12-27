@@ -325,3 +325,47 @@ describe('PortalMaterialPanel — форма тесту лише за test_form 
     expect(screen.queryByText(/answered with the answers/)).not.toBeInTheDocument()
   })
 })
+
+describe("PortalMaterialPanel — the material's description", () => {
+  const DESCRIPTION = 'Про змінні, **типи** та <b>оператори</b>.'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockedMaterial.mockResolvedValue(EXTERNAL)
+    mockedSubmissions.mockResolvedValue([])
+  })
+
+  it('shows the description as plain text under the name', async () => {
+    render(
+      <PortalMaterialPanel
+        item={{ ...MATERIAL, description: DESCRIPTION }}
+        onClose={vi.fn()}
+        onSubmitted={vi.fn()}
+      />,
+    )
+    const shown = await screen.findByText(DESCRIPTION)
+    expect(shown).toHaveClass('break-words')
+    expect(shown).toBe(screen.getByTestId('material-description'))
+    expect(
+      screen.getByRole('heading', { name: MATERIAL.label }).compareDocumentPosition(shown) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', ''],
+    ['blank', '  '],
+    ['absent (an older backend)', undefined],
+  ])('shows nothing for a description that is %s', async (_, description) => {
+    render(
+      <PortalMaterialPanel
+        item={{ ...MATERIAL, description }}
+        onClose={vi.fn()}
+        onSubmitted={vi.fn()}
+      />,
+    )
+    await screen.findByText('Відкрити / Завантажити')
+    expect(screen.queryByTestId('material-description')).toBeNull()
+  })
+})

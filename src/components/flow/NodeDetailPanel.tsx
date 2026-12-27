@@ -7,6 +7,7 @@ import { nodesApi } from '../../api/nodes'
 import { StatusBadge } from '../ui/StatusBadge'
 import { Chip } from '../testEditor/Chip'
 import { testStateChips } from '../../utils/stateVocabulary'
+import { MaterialNameDialog } from './MaterialNameDialog'
 import { MaterialProgressDetail } from './MaterialProgressDetail'
 import { UploadProgressView } from '../activity/UploadProgressView'
 import { UploadFailuresView } from '../activity/UploadFailuresView'
@@ -42,6 +43,7 @@ import {
 import {
   X,
   Upload,
+  Pencil,
   Trash2,
   RotateCcw,
   FileText,
@@ -134,6 +136,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
     force: boolean
     line: string
   } | null>(null)
+
+  // The material whose name the author is changing.
+  const [renaming, setRenaming] = useState<AuthoredDocumentSummary | null>(null)
 
   // Upload confirmation state
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
@@ -362,6 +367,16 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
     },
     [language, node, runRetry, t],
   )
+
+  // The name is saved by now. A tree that could not be re-read is the
+  // connection's trouble, which the service banner tells about.
+  const handleRenamed = useCallback(async () => {
+    try {
+      await refresh()
+    } catch {
+      // The new name comes with the next re-read.
+    }
+  }, [refresh])
 
   // Toggle material role on existing material (clickable badge)
   const handleToggleRole = useCallback(
@@ -703,6 +718,13 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                     </button>
                   )}
                   <button
+                    onClick={() => setRenaming(mat)}
+                    className="p-1.5 rounded-lg hover:bg-navy-pale transition-colors"
+                    title={t('panel.flow.detail.renameHint')}
+                  >
+                    <Pencil size={14} className="text-navy" />
+                  </button>
+                  <button
                     onClick={() => handleDelete(mat)}
                     className="p-1.5 rounded-lg hover:bg-coral-pale transition-colors"
                     title={isTest ? t('panel.flow.detail.hideTestHint') : t('panel.flow.detail.deleteMaterialHint')}
@@ -721,6 +743,16 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
           })
         )}
       </div>
+
+      {renaming && (
+        <MaterialNameDialog
+          material={renaming}
+          courseTitle={tree?.title ?? null}
+          sectionTitle={node.title ?? null}
+          onClose={() => setRenaming(null)}
+          onSaved={handleRenamed}
+        />
+      )}
 
       {/* A retry while charging is on: the price line, then the run. */}
       <Modal

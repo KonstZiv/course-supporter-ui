@@ -156,6 +156,9 @@ export interface PortalMaterialItem {
   id: string
   kind: PortalMaterialKind
   label: string
+  // What a reading material is about, from its summary; null for a task and
+  // without a summary. Optional: an older backend does not send it.
+  description?: string | null
   source_type: PortalSourceType
   order: number
   // KD18 P5: assignment type (e.g. ``project``) when kind=task; null for a

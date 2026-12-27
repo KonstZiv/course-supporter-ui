@@ -24,6 +24,7 @@ import {
   markRolesIntroSeen,
   rolesIntro,
 } from '../components/ui/rolesIntro'
+import { documentLabel } from '../utils/documentLabel'
 import { useLanguage, useT } from '../i18n/LanguageContext'
 
 // The educational block has three states: hidden, the acknowledge-gated first
@@ -188,7 +189,7 @@ export function ConfirmRolesPage() {
         </button>
       </div>
       <p className="text-sm text-ink-muted mb-4">
-        {doc?.filename ?? doc?.source_url}
+        {doc && documentLabel(doc)}
       </p>
 
       <div className="mb-4 space-y-2 text-sm text-ink-light" data-testid="roles-lead">

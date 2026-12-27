@@ -121,6 +121,13 @@ describe('ConfirmRolesPage', () => {
     expect(appSelect.value).toBe('full')
   })
 
+  it("names the material as the rest of the panel does, the author's name first", async () => {
+    getMock.mockResolvedValue({ ...makeDoc({ proposal: PROPOSAL }), title: 'Практика 1' })
+    renderPage()
+    expect(await screen.findByText('Практика 1')).toBeInTheDocument()
+    expect(screen.queryByText('lesson.zip')).toBeNull()
+  })
+
   it('wraps file names and reasons with break-words instead of truncate (DD-AP-L)', async () => {
     getMock.mockResolvedValue(makeDoc({ proposal: PROPOSAL }))
     renderPage()
