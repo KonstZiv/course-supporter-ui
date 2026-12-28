@@ -49,9 +49,10 @@ export function LessonStepsOverlay({
   }, [open])
 
   const openList = () => {
-    // Pressed again before the list is there: one entry is enough, as closing
-    // the list goes back over one.
-    if (openedAt.current === location) return
+    // Pressed again before the list is over the button: one entry is enough, as
+    // closing the list goes back over one. Until the address changes only the
+    // ref knows of the first press; from then until the list shows, `open` does.
+    if (open || openedAt.current === location) return
     openedAt.current = location
     navigate(location, { state: { steps: true } })
   }
@@ -74,6 +75,8 @@ export function LessonStepsOverlay({
         ref={dialog}
         aria-label={t('portal.lesson.stepsTitle')}
         onClose={() => {
+          // Not left to the effect: it waits for the history to leave the list.
+          document.documentElement.style.overflow = ''
           // Safari does not focus a button when it is pressed, so the dialog
           // has nothing there to give the focus back to.
           opener.current?.focus({ preventScroll: true })

@@ -729,6 +729,39 @@ describe('on a phone: the list of steps over the page', () => {
     expect(path()).toBe(COURSE)
   })
 
+  it('the button pressed again over the open list adds nothing: one closing is enough', async () => {
+    const { router, path } = openAt(COURSE, `${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    const before = router.state.location.key
+    // The address is new already, the list may not be over the button yet.
+    const list = await openList()
+    fireEvent.click(opener())
+    await act(async () => {})
+    fireEvent.click(list.getByRole('button', { name: 'Закрити перелік кроків' }))
+    await waitFor(() => expect(router.state.location.key).toBe(before))
+    expect(overlay()).toBeNull()
+    expect(document.documentElement.style.overflow).toBe('')
+    await openList()
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити перелік кроків' }))
+    await waitFor(() => expect(router.state.location.key).toBe(before))
+    await act(() => router.navigate(-1))
+    expect(path()).toBe(COURSE)
+  })
+
+  it('a closed list lets the page scroll, whatever the history holds', async () => {
+    const step = `${LESSON}/n1/t3`
+    const router = createMemoryRouter([{ path: '*', element: <PortalApp /> }], {
+      initialEntries: [1, 2].map(() => ({ pathname: step, state: { steps: true } })),
+    })
+    render(<RouterProvider router={router} />)
+    await stepTitle('Позивний')
+    await waitFor(() => expect(document.documentElement.style.overflow).toBe('hidden'))
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити перелік кроків' }))
+    await act(async () => {})
+    expect(overlay()).toBeNull()
+    expect(document.documentElement.style.overflow).toBe('')
+  })
+
   it('beside the step: the step already open, pressed again, is no new entry', async () => {
     const { router, path } = openAt(COURSE, `${LESSON}/n1/t3`)
     await stepTitle('Позивний')
