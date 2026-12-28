@@ -1,5 +1,6 @@
 import { SUPPORT_ADDRESS } from '../../utils/supportAddress'
 import { SITE_TEXT_LINK_CLASS } from '../../components/site/siteLinks'
+import { portalApi } from '../api/portalClient'
 
 /**
  * A sentence of the portal with the support address in it: the address
@@ -26,5 +27,18 @@ export function PortalFailure({ text }: { text: string }) {
     <p role="alert" className="text-ink">
       <SupportMailText text={text} />
     </p>
+  )
+}
+
+/** Asks for the password reset letter once more. */
+export function ResendResetLetter({ tenantId, login }: { tenantId: string; login: string }) {
+  return (
+    <button
+      type="button"
+      className={SITE_TEXT_LINK_CLASS}
+      onClick={() => portalApi.forgotPassword({ tenant_id: tenantId, login })}
+    >
+      Send the letter again
+    </button>
   )
 }
