@@ -63,6 +63,24 @@ export function findLesson(course: PortalMaterialTreeNode, id: string): Lesson |
   return section === undefined ? null : lessonOf(section)
 }
 
+/** A step of a course, with the lesson and the tree it was found in. */
+export interface OpenStep {
+  course: PortalMaterialTreeNode
+  lesson: Lesson
+  step: Step
+}
+
+/** The step of an address, or null when the course has none there. */
+export function findStep(
+  course: PortalMaterialTreeNode,
+  lessonId: string,
+  materialId: string | undefined,
+): OpenStep | null {
+  const lesson = findLesson(course, lessonId)
+  const step = lesson?.steps.find(({ item }) => item.id === materialId)
+  return lesson && step ? { course, lesson, step } : null
+}
+
 /** The lesson with materials that comes after `id`; after the course's own materials, the first. */
 export function lessonAfter(course: PortalMaterialTreeNode, id: string): Lesson | null {
   const from = course.children.findIndex((child) => child.id === id) + 1

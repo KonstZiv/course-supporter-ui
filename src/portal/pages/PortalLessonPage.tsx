@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
@@ -6,8 +7,16 @@ import { CourseTreeStatus } from '../components/CourseTreeStatus'
 import { LessonStep } from '../components/LessonStep'
 import { LessonStepList } from '../components/LessonStepList'
 import { PortalHeader } from '../components/PortalHeader'
-import { useCourseTree } from '../hooks/useCourseTree'
-import { explainsSteps, findLesson, lessonAddress, lessonAfter, type Lesson } from '../lessons'
+import { rereadCourse, useCourseTree } from '../hooks/useCourseTree'
+import {
+  explainsSteps,
+  findLesson,
+  findStep,
+  lessonAddress,
+  lessonAfter,
+  type Lesson,
+  type OpenStep,
+} from '../lessons'
 import { courseAddress } from '../openCourses'
 import { PURPOSE_KEY, purposeOf } from '../purpose'
 import type { PortalMaterialTreeNode } from '../types'
@@ -74,10 +83,22 @@ function StepNavigation({
 export function PortalLessonPage() {
   const { tenantId = '', rootId = '', nodeId = '', materialId } = useParams()
   const t = useT()
-  const { tree, error, reload } = useCourseTree(rootId)
+  const { tree, error } = useCourseTree(rootId)
 
-  const lesson = tree && findLesson(tree, nodeId)
-  const step = lesson?.steps.find(({ item }) => item.id === materialId)
+  // The author may take a material away while its student is sending the work.
+  // The tree read again no longer has it; the step stays, with the word that
+  // the work is sent, until the student leaves its address.
+  const found = useMemo(
+    () => tree && findStep(tree, nodeId, materialId),
+    [tree, nodeId, materialId],
+  )
+  const [seen, setSeen] = useState<OpenStep | null>(null)
+  if (found !== null && found !== seen) setSeen(found)
+  const stillOpen =
+    tree !== null && seen?.lesson.id === nodeId && seen.step.item.id === materialId
+  const open = found ?? (stillOpen ? seen : null)
+
+  const lesson = open?.lesson ?? (tree && findLesson(tree, nodeId))
   const firstStep = lesson?.steps[0]
   const addressOf = (lessonId: string, id?: string) =>
     lessonAddress(tenantId, rootId, lessonId, id)
@@ -107,35 +128,35 @@ export function PortalLessonPage() {
         {lesson && materialId === undefined && !firstStep && (
           <p className="mt-7 text-ink-muted">{t('portal.lesson.empty')}</p>
         )}
-        {tree && !step && (lesson === null || materialId !== undefined) && (
+        {tree && !open && (lesson === null || materialId !== undefined) && (
           <p className="mt-7 text-ink-muted">{t('portal.material.unavailable')}</p>
         )}
 
-        {tree && lesson && step && (
+        {open && (
           <div className="mt-7 grid gap-8 lg:grid-cols-[21.25rem_minmax(0,1fr)] lg:items-start">
             <div className="min-w-0 lg:col-start-2">
               {/* The key: a step opened starts anew — its form, its attempts, its video. */}
               <LessonStep
-                key={step.item.id}
-                item={step.item}
-                number={step.number}
-                total={lesson.steps.length}
-                explainsSteps={explainsSteps(tree, lesson, step)}
-                courseLanguage={tree.default_language}
-                onSubmitted={reload}
+                key={open.step.item.id}
+                item={open.step.item}
+                number={open.step.number}
+                total={open.lesson.steps.length}
+                explainsSteps={explainsSteps(open.course, open.lesson, open.step)}
+                courseLanguage={open.course.default_language}
+                onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation
-                course={tree}
-                lesson={lesson}
-                number={step.number}
+                course={open.course}
+                lesson={open.lesson}
+                number={open.step.number}
                 addressOf={addressOf}
               />
             </div>
             <div className="min-w-0 lg:col-start-1 lg:row-start-1">
               <LessonStepList
-                lesson={lesson}
-                current={step.number}
-                addressOf={(id) => addressOf(lesson.id, id)}
+                lesson={open.lesson}
+                current={open.step.number}
+                addressOf={(id) => addressOf(open.lesson.id, id)}
               />
             </div>
           </div>

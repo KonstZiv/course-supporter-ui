@@ -489,6 +489,63 @@ describe('after a submission', () => {
     expect(api.material.mock.calls).toEqual([['t3']])
     expect(api.submissions).toHaveBeenCalledTimes(2)
   })
+
+  const without = (id: string) => ({
+    ...FIRST_LESSON,
+    documents: FIRST_LESSON.documents.filter((d) => d.id !== id),
+  })
+  const pickFile = async () =>
+    fireEvent.change(await screen.findByLabelText('Файл рішення'), {
+      target: { files: [new File(['print()'], 'a.py')] },
+    })
+
+  it.each([
+    ['task', [without('t3')]],
+    ['lesson', [section('n3', 'Цикли', [material('m6', 'video', 'Цикл for')])]],
+  ])('the %s taken away meanwhile: the step and the word about the work stay', async (_, children) => {
+    const { router } = openAt(`${LESSON}/n1/t3`)
+    await pickFile()
+    api.submitTask.mockResolvedValue({ submission_id: 's', status: 'received', duplicate: false })
+    api.courseMaterials.mockResolvedValue({ ...TREE, children })
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+    await act(async () => undefined)
+    expect(screen.getByRole('heading', { level: 1, name: 'Вступ' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Позивний' })).toBeInTheDocument()
+    expect(screen.getByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    expect(screen.queryByText('Матеріал недоступний.')).toBeNull()
+    // Once left, it is no longer there to come back to.
+    await act(() => router.navigate(COURSE))
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Матеріал недоступний.')).toBeInTheDocument()
+  })
+
+  it('a step kept open is kept for its own address only', async () => {
+    const { router } = openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    await act(() => router.navigate(`${LESSON}/n1/gone`))
+    expect(screen.getByText('Матеріал недоступний.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Позивний' })).toBeNull()
+  })
+
+  it('left before the work was sent: the course page learns of it, a late old answer aside', async () => {
+    const { router } = openAt(`${LESSON}/n1/t3`)
+    await pickFile()
+    let sent: (answer: unknown) => void = () => undefined
+    api.submitTask.mockReturnValue(new Promise((resolve) => (sent = resolve)))
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+    let old: (tree: PortalMaterialTreeNode) => void = () => undefined
+    api.courseMaterials.mockReturnValueOnce(new Promise((resolve) => (old = resolve)))
+    await act(() => router.navigate(COURSE))
+    const documents = FIRST_LESSON.documents.map((d) =>
+      d.id === 't3' ? { ...d, overlay: IN_REVIEW } : d,
+    )
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [{ ...FIRST_LESSON, documents }] })
+    await act(async () => sent({ submission_id: 's', status: 'received', duplicate: false }))
+    await act(async () => old(TREE))
+    fireEvent.click(await screen.findByRole('button', { name: 'Вступ 5 кроків' }))
+    expect(screen.getByRole('link', { name: /Позивний/ })).toHaveTextContent('На перевірці')
+  })
 })
 
 describe('the hint for a newcomer', () => {
