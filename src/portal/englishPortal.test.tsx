@@ -338,6 +338,24 @@ describe('the portal in English shows no Cyrillic', () => {
     await expectNoCyrillic()
   })
 
+  it('the words a phone adds to a lesson, the list of steps open', async () => {
+    // jsdom has <dialog> without its methods.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    Element.prototype.scrollIntoView = vi.fn()
+    signIn()
+    renderAt(`/${T}/courses/r/lessons/n1/t1`)
+    await screen.findByText(
+      'This task is easier to do on a computer. Sign in to the portal there, ' +
+        'and it will be waiting for you at the same step.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'All 6 lesson steps' }))
+    const list = within(await screen.findByRole('dialog', { name: 'Lesson steps' }))
+    expect(list.getByRole('button', { name: 'Close the list of steps' })).toBeInTheDocument()
+    await expectNoCyrillic()
+  })
+
   it('the first step of a course, with the hint for a newcomer', async () => {
     signIn()
     renderAt(`/${T}/courses/r/lessons/n1`)

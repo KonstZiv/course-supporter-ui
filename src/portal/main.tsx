@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { PortalApp } from './App'
 import { PortalLanguageProvider } from './components/PortalLanguageProvider'
 import { takeLanguageFromAddress } from './stores/language'
+import { nameEntry } from './stores/place'
 import '../fonts'
 import '../index.css'
 
@@ -12,8 +13,10 @@ import '../index.css'
 // index.css (Tailwind layers); the author app is untouched.
 //
 // The language the site led in with (`?lang=`) is taken before the router
-// reads the address.
+// reads the address; so is the address given the key the reader's place is kept
+// by (`usePlace`).
 takeLanguageFromAddress()
+nameEntry()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

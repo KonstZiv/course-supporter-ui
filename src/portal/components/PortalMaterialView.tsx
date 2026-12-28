@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download, ExternalLink } from 'lucide-react'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
+import { purposeOf } from '../purpose'
 import { MarkdownContent } from './MarkdownContent'
 import { SlidesCarousel } from './SlidesCarousel'
 import { YoutubeClickToPlay } from './YoutubeClickToPlay'
@@ -21,6 +22,13 @@ import { useT } from '../../i18n/LanguageContext'
 // markdown → rendered Markdown, txt/html/htm → sandboxed iframe, anything else
 // (docx and any future extension) → an honest no-preview notice.
 
+// On a phone the video of a video step stands above the step's name, from edge
+// to edge of the screen (``LessonStep``: a flex column there, whose margins
+// these undo), and no higher than the screen between the lesson's name and the
+// way on: a phone on its side shows it whole.
+export const VIDEO_FIRST =
+  'max-lg:order-first max-lg:-mx-5 max-lg:-mt-5 max-lg:mb-5 max-lg:max-h-[calc(100dvh-8.5rem)]'
+
 function OpenLink({ url, primary }: { url: string; primary?: boolean }) {
   const t = useT()
   return (
@@ -28,7 +36,7 @@ function OpenLink({ url, primary }: { url: string; primary?: boolean }) {
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className={`${primary ? 'btn-primary' : 'btn-secondary btn-sm'} mt-3 inline-flex`}
+      className={`${primary ? 'btn-primary' : 'btn-secondary btn-sm'} mt-3 inline-flex self-start`}
     >
       {t('portal.material.open')}
       <ExternalLink size={primary ? 16 : 14} />
@@ -81,13 +89,17 @@ function MarkdownMaterial({ url }: { url: string }) {
 
   if (state.status === 'loading') {
     return (
-      <p className="text-ink-muted py-8 text-center">{t('portal.material.notesLoading')}</p>
+      <p data-absent className="text-ink-muted py-8 text-center">
+        {t('portal.material.notesLoading')}
+      </p>
     )
   }
   if (state.status === 'error') {
     return (
       <>
-        <p className="text-ink-muted py-8 text-center">{t('portal.material.notesFailed')}</p>
+        <p data-absent className="text-ink-muted py-8 text-center">
+          {t('portal.material.notesFailed')}
+        </p>
         <OpenLink url={url} primary />
       </>
     )
@@ -103,11 +115,16 @@ function MarkdownMaterial({ url }: { url: string }) {
 export function PortalMaterialView({
   media,
   item,
+  slide,
+  onSlide,
 }: {
   media: PortalMediaResponse
   item: PortalMaterialItem
+  slide?: number
+  onSlide?: (slide: number) => void
 }) {
   const t = useT()
+  const first = purposeOf(item) === 'video'
   if (media.kind === 'slides') {
     const slides = media.slide_urls ?? []
     if (slides.length === 0) {
@@ -115,7 +132,7 @@ export function PortalMaterialView({
         <p className="text-ink-muted py-8 text-center">{t('portal.material.slidesPending')}</p>
       )
     }
-    return <SlidesCarousel slides={slides} />
+    return <SlidesCarousel slides={slides} first={slide} onSlide={onSlide} />
   }
 
   if (media.kind === 'external') {
@@ -127,8 +144,10 @@ export function PortalMaterialView({
       item.source_type === 'video' ? youtubeEmbedUrl(media.url) : null
     if (embed) {
       return (
-        <div>
-          <YoutubeClickToPlay key={embed} embedUrl={embed} title={item.label} />
+        <div className={first ? 'max-lg:contents' : undefined}>
+          <div className={first ? VIDEO_FIRST : undefined}>
+            <YoutubeClickToPlay key={embed} embedUrl={embed} title={item.label} />
+          </div>
           <OpenLink url={media.url} />
         </div>
       )
@@ -158,12 +177,14 @@ export function PortalMaterialView({
     }
     if (item.source_type === 'video') {
       return (
-        <div>
-          <video
-            controls
-            src={url}
-            className="w-full rounded-2xl bg-ink"
-          />
+        <div className={first ? 'max-lg:contents' : undefined}>
+          <div className={first ? VIDEO_FIRST : undefined}>
+            <video
+              controls
+              src={url}
+              className="w-full rounded-2xl bg-ink max-lg:max-h-[inherit] max-lg:rounded-none max-lg:[aspect-ratio:auto_16/9]"
+            />
+          </div>
           <OpenLink url={url} />
         </div>
       )

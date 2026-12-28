@@ -9,7 +9,7 @@ import { Play } from 'lucide-react'
 // with autoplay, so one click is enough. The parent passes key={embedUrl}, so
 // a different video starts unloaded again.
 
-const FRAME = 'w-full h-full rounded-2xl border border-canvas-dark bg-white'
+const FRAME = 'w-full h-full rounded-2xl border border-canvas-dark bg-white max-lg:rounded-none max-lg:border-x-0'
 
 function withAutoplay(embedUrl: string): string {
   const url = new URL(embedUrl)
@@ -28,7 +28,7 @@ export function YoutubeClickToPlay({
   const t = useT()
 
   return (
-    <div className="aspect-video">
+    <div className="aspect-video max-lg:max-h-[inherit]">
       {clicked ? (
         <iframe
           src={withAutoplay(embedUrl)}
