@@ -1,0 +1,88 @@
+import { STORAGE_KEYS } from '../../privacy/surface'
+
+// Where the student was: the place in the text and the slide of every entry of
+// this tab's history, and the sections of a course they unfolded or folded. It
+// lives in the tab's own storage — a reload and a tab the phone threw away keep
+// it, another tab and the server never see it — and goes with the session
+// (`stores/session.ts`). Where the browser keeps nothing, or what is kept cannot
+// be read, there is simply no place to come back to.
+
+const PLACES = STORAGE_KEYS.portalPlaces
+
+export interface Place {
+  /** How far the page is scrolled, in pixels. */
+  y: number
+  /** The slide shown, counted from 0. */
+  slide: number
+  /** Which opening of the page this is: the first entry it had in the history. */
+  visit: string
+}
+
+interface Kept {
+  /** By the key the router gives an entry of the history. */
+  places: Record<string, Partial<Place> | undefined>
+  /** Ids of the sections that stand otherwise than a course page shows them at first. */
+  switched: string[]
+}
+
+function read(): Kept {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(PLACES) ?? '{}') as Partial<Kept> | null
+    return {
+      places: { ...kept?.places },
+      switched: Array.isArray(kept?.switched) ? kept.switched : [],
+    }
+  } catch {
+    return { places: {}, switched: [] }
+  }
+}
+
+function write(kept: Kept): void {
+  try {
+    sessionStorage.setItem(PLACES, JSON.stringify(kept))
+  } catch {
+    // Nothing is kept: the pages open at their beginning.
+  }
+}
+
+export function placeOf(entry: string): Place | null {
+  const { y, slide, visit } = read().places[entry] ?? {}
+  if (typeof y !== 'number' || y < 0) return null
+  return { y, slide: typeof slide === 'number' ? slide : 0, visit: visit ?? entry }
+}
+
+export function keepPlace(entry: string, place: Place): void {
+  const kept = read()
+  write({ ...kept, places: { ...kept.places, [entry]: place } })
+}
+
+export function isSwitched(sectionId: string): boolean {
+  return read().switched.includes(sectionId)
+}
+
+export function keepSwitched(sectionId: string, switched: boolean): void {
+  const kept = read()
+  const others = kept.switched.filter((id) => id !== sectionId)
+  write({ ...kept, switched: switched ? [...others, sectionId] : others })
+}
+
+export function forgetPlaces(): void {
+  try {
+    sessionStorage.removeItem(PLACES)
+  } catch {
+    // There was nothing to keep it in.
+  }
+}
+
+/**
+ * A key of its own for the address the document was loaded at, before the router
+ * reads it. The router names only the entries it makes: every address typed,
+ * opened in a new tab or followed from another site would be "default" to it, and
+ * would find the place of another one. A reload and "back" find the key here.
+ */
+export function nameEntry(): void {
+  const state = window.history.state as { key?: unknown } | null
+  if (typeof state?.key === 'string') return
+  const key = Math.random().toString(36).slice(2)
+  window.history.replaceState({ ...state, key }, '')
+}

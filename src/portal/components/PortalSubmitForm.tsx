@@ -275,7 +275,7 @@ export function PortalSubmitForm({
         aria-label={t('portal.submit.fileLabel')}
         className="block w-full text-sm text-ink-light file:mr-3 file:rounded-lg
                    file:border-0 file:bg-canvas-dark file:px-3 file:py-1.5
-                   file:text-ink file:cursor-pointer"
+                   file:text-ink file:cursor-pointer max-lg:file:py-3"
       />
       <label className="block">
         <span className="block text-sm font-medium text-ink mb-1.5">

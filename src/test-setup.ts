@@ -6,7 +6,16 @@ import '@testing-library/jest-dom/vitest'
 
 import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { forgetPlaces } from './portal/stores/place'
 import { useServiceStatus } from './serviceStatus/store'
+
+// jsdom lays nothing out and has no ResizeObserver; a test that needs one to
+// speak up brings its own.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
 
 // Global RTL DOM cleanup after every test. With vitest globals=false, RTL
 // does not auto-cleanup, so each mounted tree would otherwise leak across
@@ -15,6 +24,8 @@ import { useServiceStatus } from './serviceStatus/store'
 // global hooks (e.g. MSW server lifecycle) belong here too.
 afterEach(() => {
   cleanup()
+  // A test is a tab of its own: a place kept by one is no business of the next.
+  forgetPlaces()
   useServiceStatus.setState({
     status: 'ok',
     since: null,

@@ -22,9 +22,16 @@ export const STORAGE_KEYS = {
   portalLanguage: 'cs_ui_language',
   /** Author app: the language of the panel pages the author chose (a language code: "en"). */
   panelLanguage: 'cs_panel_language',
+  /**
+   * Portal, `sessionStorage`: where the student was on the course and lesson
+   * pages — by the entry of the tab's history, pixels scrolled and the slide; and
+   * the ids of the sections unfolded or folded. Gone with the tab and with the
+   * session.
+   */
+  portalPlaces: 'cs_portal_places',
 } as const
 
-/** The only modules that may touch browser storage (paths from the repo root). */
+/** The only modules that may touch `localStorage` (paths from the repo root). */
 export const STORAGE_MODULES = [
   'src/stores/auth.ts',
   'src/portal/stores/session.ts',
@@ -32,3 +39,6 @@ export const STORAGE_MODULES = [
   'src/portal/stores/language.ts',
   'src/stores/panelLanguage.ts',
 ] as const
+
+/** The only modules that may touch `sessionStorage`, which a tab takes with it. */
+export const TAB_STORAGE_MODULES = ['src/portal/stores/place.ts'] as const

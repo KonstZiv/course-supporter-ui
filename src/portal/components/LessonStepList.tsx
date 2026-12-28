@@ -1,18 +1,38 @@
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import { clsx } from 'clsx'
+import { X } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import type { Lesson, Step } from '../lessons'
 import { PURPOSE_KEY, purposeOf } from '../purpose'
 import { SubmissionBadge } from './SubmissionBadge'
 
-function StepLink({ step, current, to }: { step: Step; current: number; to: string }) {
+function StepLink({
+  step,
+  current,
+  to,
+  onClose,
+}: {
+  step: Step
+  current: number
+  to: string
+  onClose?: () => void
+}) {
   const t = useT()
   const { item, number } = step
   const isCurrent = number === current
   return (
     <Link
       to={to}
+      // Over the page the step chosen takes the place of the list in the
+      // history; the one already open has only the list to close. Beside the step
+      // it is left to the router, which adds no entry for the address it is at.
+      replace={onClose ? true : undefined}
+      onClick={(e) => {
+        if (!isCurrent || onClose === undefined) return
+        e.preventDefault()
+        onClose()
+      }}
       aria-current={isCurrent ? 'step' : undefined}
       className={clsx(
         'flex gap-3 rounded-xl px-3 py-2 transition-colors',
@@ -56,27 +76,51 @@ function StepLink({ step, current, to }: { step: Step; current: number; to: stri
  * its name. A description is for what is still ahead: the current step has its
  * own on the page, and the ones before it are done with. Here it is three lines
  * at most — a model writes up to 512 characters; the step itself has it whole.
+ *
+ * It stands beside the step or, given `onClose`, over the page (`LessonStepsOverlay`):
+ * then with its name and a cross, which stay in sight while the steps scroll.
  */
 export function LessonStepList({
   lesson,
   current,
   addressOf,
+  onClose,
 }: {
   lesson: Lesson
   current: number
   addressOf: (materialId: string) => string
+  onClose?: () => void
 }) {
   const t = useT()
   const titleId = useId()
   return (
     <nav
       aria-labelledby={titleId}
-      className="relative rounded-2xl border border-canvas-dark bg-white p-3"
+      className={clsx(
+        'relative bg-white',
+        onClose ? 'px-2 pb-4' : 'rounded-2xl border border-canvas-dark p-3',
+      )}
     >
-      {/* Beside the step the list needs no name; below it, on a narrow screen, it does. */}
-      <h2 id={titleId} className="px-3 pb-2 pt-1 font-display text-xl text-ink lg:sr-only">
-        {t('portal.lesson.stepsTitle')}
-      </h2>
+      {onClose ? (
+        <div className="sticky top-0 z-10 flex items-center justify-between bg-white py-2 pl-3">
+          <h2 id={titleId} className="font-display text-xl text-ink">
+            {t('portal.lesson.stepsTitle')}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('portal.lesson.closeSteps')}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-navy"
+          >
+            <X size={24} aria-hidden />
+          </button>
+        </div>
+      ) : (
+        // Beside the step the list needs no name to the eye.
+        <h2 id={titleId} className="sr-only">
+          {t('portal.lesson.stepsTitle')}
+        </h2>
+      )}
       {lesson.groups.map((group) => (
         <div key={group.id}>
           {group.title !== null && (
@@ -87,7 +131,12 @@ export function LessonStepList({
           <ol>
             {group.steps.map((step) => (
               <li key={step.item.id}>
-                <StepLink step={step} current={current} to={addressOf(step.item.id)} />
+                <StepLink
+                  step={step}
+                  current={current}
+                  to={addressOf(step.item.id)}
+                  onClose={onClose}
+                />
               </li>
             ))}
           </ol>

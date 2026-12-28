@@ -3,12 +3,14 @@ import { CourseTreeStatus } from '../components/CourseTreeStatus'
 import { PortalHeader } from '../components/PortalHeader'
 import { PortalMaterialTree } from '../components/PortalMaterialTree'
 import { useCourseTree } from '../hooks/useCourseTree'
+import { usePlace } from '../hooks/usePlace'
 import { lessonAddress } from '../lessons'
 
 /** A course: its lessons, each a link to the page that opens its materials. */
 export function PortalCoursePage() {
   const { tenantId = '', rootId = '' } = useParams()
   const { tree, error } = useCourseTree(rootId)
+  usePlace()
 
   return (
     <div className="flex-1">
