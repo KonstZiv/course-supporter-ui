@@ -10,6 +10,7 @@ import { LessonStepList } from '../components/LessonStepList'
 import { LessonStepsOverlay } from '../components/LessonStepsOverlay'
 import { PortalHeader } from '../components/PortalHeader'
 import { rereadCourse, useCourseTree } from '../hooks/useCourseTree'
+import { usePlace } from '../hooks/usePlace'
 import {
   explainsSteps,
   findLesson,
@@ -104,6 +105,7 @@ export function PortalLessonPage() {
   const { tenantId = '', rootId = '', nodeId = '', materialId } = useParams()
   const t = useT()
   const { tree, error } = useCourseTree(rootId)
+  const { visit, returned, slide, keepSlide } = usePlace()
 
   // The author may take a material away while its student is sending the work.
   // The tree read again no longer has it; the step stays, with the word that
@@ -182,7 +184,7 @@ export function PortalLessonPage() {
             <div className="group/step min-w-0 lg:col-start-2 max-lg:flex max-lg:flex-1 max-lg:flex-col max-lg:gap-6">
               {/* The key: a step opened starts anew — its form, its attempts, its video. */}
               <LessonStep
-                key={open.step.item.id}
+                key={visit}
                 item={open.step.item}
                 number={open.step.number}
                 total={open.lesson.steps.length}
@@ -197,6 +199,9 @@ export function PortalLessonPage() {
                   )
                 }
                 courseLanguage={open.course.default_language}
+                returned={returned}
+                slide={slide}
+                onSlide={keepSlide}
                 onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation

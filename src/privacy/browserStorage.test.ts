@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import ts from 'typescript'
-import { STORAGE_KEYS, STORAGE_MODULES } from './surface'
+import { STORAGE_KEYS, STORAGE_MODULES, TAB_STORAGE_MODULES } from './surface'
 
 // Privacy check В.2: everything the apps keep in the browser is listed in
 // src/privacy/surface.ts. The privacy policy describes that list, so any
@@ -17,6 +17,7 @@ const EXPECTED_KEYS = {
   rolesIntroSeen: 'cs_roles_intro_seen',
   portalLanguage: 'cs_ui_language',
   panelLanguage: 'cs_panel_language',
+  portalPlaces: 'cs_portal_places',
 }
 const EXPECTED_MODULES = [
   'src/stores/auth.ts',
@@ -25,6 +26,7 @@ const EXPECTED_MODULES = [
   'src/portal/stores/language.ts',
   'src/stores/panelLanguage.ts',
 ]
+const EXPECTED_TAB_MODULES = ['src/portal/stores/place.ts']
 
 // Source as the bundler sees it — tests excluded — and surface.ts itself.
 const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
@@ -37,10 +39,14 @@ const [surfaceText] = Object.values(
 )
 
 const SURFACE_FILE = 'src/privacy/surface.ts'
-// localStorage is the one storage the listed modules use; every other browser
-// store, and any cookie, is a change of the surface wherever it appears.
-const STORAGE_GLOBAL = 'localStorage'
-const OTHER_STORES = new Set(['sessionStorage', 'indexedDB', 'cookieStore', 'caches', 'serviceWorker'])
+// localStorage and sessionStorage are used by the modules listed for each; every
+// other browser store, and any cookie, is a change of the surface wherever it
+// appears.
+const STORAGE_GLOBALS = new Map<string | null, readonly string[]>([
+  ['localStorage', STORAGE_MODULES],
+  ['sessionStorage', TAB_STORAGE_MODULES],
+])
+const OTHER_STORES = new Set(['indexedDB', 'cookieStore', 'caches', 'serviceWorker'])
 const STORAGE_CALLS = new Set(['getItem', 'setItem', 'removeItem'])
 
 interface Violation {
@@ -90,7 +96,6 @@ function isListedKey(arg: ts.Expression, tree: ts.SourceFile, values: Set<string
 }
 
 function storageViolations(files: Record<string, string>): Violation[] {
-  const allowedModules = new Set<string>(STORAGE_MODULES)
   const values = new Set<string>(Object.values(STORAGE_KEYS))
   const violations: Violation[] = []
 
@@ -108,8 +113,9 @@ function storageViolations(files: Record<string, string>): Violation[] {
         : ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent)
           ? node.text
           : null
-      if (name === STORAGE_GLOBAL && !allowedModules.has(file)) {
-        violations.push({ where: at(node), what: 'localStorage поза дозволеними модулями' })
+      const allowed = STORAGE_GLOBALS.get(name)
+      if (allowed && !allowed.includes(file)) {
+        violations.push({ where: at(node), what: `${name} поза дозволеними модулями` })
       } else if (name !== null && OTHER_STORES.has(name)) {
         violations.push({ where: at(node), what: name })
       }
@@ -160,12 +166,17 @@ function surfaceViolations(): Violation[] {
       })
     }
   }
-  const modules: readonly string[] = STORAGE_MODULES
-  if (modules.join('\n') !== EXPECTED_MODULES.join('\n')) {
-    violations.push({
-      where: `${SURFACE_FILE}:${lineOf('STORAGE_MODULES')}`,
-      what: `дозволені модулі: ${modules.join(', ')}; очікувалось ${EXPECTED_MODULES.join(', ')}`,
-    })
+  const lists: [string, readonly string[], readonly string[]][] = [
+    ['STORAGE_MODULES', STORAGE_MODULES, EXPECTED_MODULES],
+    ['TAB_STORAGE_MODULES', TAB_STORAGE_MODULES, EXPECTED_TAB_MODULES],
+  ]
+  for (const [list, modules, expected] of lists) {
+    if (modules.join('\n') !== expected.join('\n')) {
+      violations.push({
+        where: `${SURFACE_FILE}:${lineOf(`const ${list}`)}`,
+        what: `дозволені модулі: ${modules.join(', ')}; очікувалось ${expected.join(', ')}`,
+      })
+    }
   }
   return violations
 }
@@ -180,7 +191,9 @@ function formatStorageFailure(violations: Violation[]): string {
 
 describe('browser storage surface', () => {
   it('reads the source, the storage modules among it', () => {
-    for (const module of STORAGE_MODULES) expect(Object.keys(sources)).toContain(`/${module}`)
+    for (const module of [...STORAGE_MODULES, ...TAB_STORAGE_MODULES]) {
+      expect(Object.keys(sources)).toContain(`/${module}`)
+    }
     expect(surfaceText).toContain('STORAGE_KEYS')
   })
 
@@ -236,11 +249,23 @@ describe('browser storage surface', () => {
         'src/portal/stores/session.ts:1 document.cookie',
         'src/portal/stores/session.ts:2 document.cookie',
         `src/portal/stores/session.ts:3 ключ 's' не з переліку ${SURFACE_FILE}`,
-        'src/portal/stores/session.ts:3 sessionStorage',
+        'src/portal/stores/session.ts:3 sessionStorage поза дозволеними модулями',
         'src/portal/stores/session.ts:4 indexedDB',
         'src/portal/stores/session.ts:5 serviceWorker',
         'src/portal/stores/session.ts:6 caches',
         'src/portal/stores/session.ts:7 cookieStore',
+      ])
+    })
+
+    it('one storage in the module listed for the other', () => {
+      const source = [
+        "import { STORAGE_KEYS } from '../../privacy/surface'",
+        'const KEY = STORAGE_KEYS.portalPlaces',
+        'sessionStorage.getItem(KEY)',
+        'localStorage.setItem(KEY, x)',
+      ].join('\n')
+      expect(storageViolations({ '/src/portal/stores/place.ts': source })).toEqual([
+        { where: 'src/portal/stores/place.ts:4', what: 'localStorage поза дозволеними модулями' },
       ])
     })
 

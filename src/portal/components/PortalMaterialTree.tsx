@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import { useT } from '../../i18n/LanguageContext'
 import {
@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { PortalMaterialItem, PortalMaterialTreeNode, PortalSourceType } from '../types'
+import { useSwitched } from '../hooks/usePlace'
 import { hasMaterials, lessonOf } from '../lessons'
 import { SubmissionBadge } from './SubmissionBadge'
 
@@ -78,14 +79,15 @@ function NestedSection(props: {
   addressOf: AddressOf
 }) {
   const { section } = props
-  const [expanded, setExpanded] = useState(true)
+  const [folded, toggle] = useSwitched(section.id)
+  const expanded = !folded
   const hasContent = section.children.length > 0 || section.documents.length > 0
   const Chevron = expanded ? ChevronDown : ChevronRight
   return (
     <div>
       <button
         type="button"
-        onClick={() => setExpanded((e) => !e)}
+        onClick={toggle}
         aria-expanded={hasContent ? expanded : undefined}
         className="w-full flex items-center gap-2 px-2 py-2 rounded-lg text-left
                    font-medium text-ink hover:bg-canvas-dark/40 transition-colors"
@@ -104,10 +106,11 @@ function NestedSection(props: {
 
 /**
  * A lesson of the course: its name leads to its page; the number of its steps
- * unfolds the materials, each a link to its own step.
+ * unfolds the materials, each a link to its own step. An unfolded lesson is
+ * unfolded still when the student comes back, while the tab is open.
  */
 function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; addressOf: AddressOf }) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, toggle] = useSwitched(section.id)
   const t = useT()
   const id = useId()
   const Chevron = expanded ? ChevronDown : ChevronRight
@@ -136,7 +139,7 @@ function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; ad
           id={`${id}-steps`}
           aria-labelledby={`${id}-name ${id}-steps`}
           aria-expanded={expanded}
-          onClick={() => setExpanded((e) => !e)}
+          onClick={toggle}
           className="btn-ghost btn-sm shrink-0 whitespace-nowrap"
         >
           {t('portal.lesson.steps', { count: lessonOf(section).steps.length })}

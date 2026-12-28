@@ -37,6 +37,9 @@ export function LessonStep({
   explainsSteps = false,
   stepsOverlay,
   courseLanguage = null,
+  returned = false,
+  slide,
+  onSlide,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -50,6 +53,11 @@ export function LessonStep({
   // rather than fetched — the form needs it to say what "course language"
   // means, and the tree that carries it is already on screen.
   courseLanguage?: string | null
+  // Come back to and not opened anew: the reader goes on from their place
+  // (``usePlace``), which is not the name of the step; and from their slide.
+  returned?: boolean
+  slide?: number
+  onSlide?: (slide: number) => void
   onSubmitted: () => void
 }) {
   const hasContent = item.test_form !== true
@@ -73,11 +81,10 @@ export function LessonStep({
     onSubmitted()
   }
 
-  // A step opened is read from its beginning. ``instant``: the smooth scrolling
-  // of the stylesheet would carry the reader through the page they have left.
+  // A step opened is read from its beginning.
+  const opened = useRef(!returned)
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' })
-    titleRef.current?.focus({ preventScroll: true })
+    if (opened.current) titleRef.current?.focus({ preventScroll: true })
   }, [])
 
   useEffect(() => {
@@ -147,6 +154,7 @@ export function LessonStep({
         <div className={clsx('mt-5', isVideo && 'max-lg:contents')}>
           {media === null && !error && (
             <div
+              data-absent
               className={clsx(
                 'flex items-center justify-center gap-2 text-ink-muted py-12',
                 // The video's own place, so that it does not push the name down.
@@ -158,11 +166,16 @@ export function LessonStep({
             </div>
           )}
           {error && (
-            <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm max-lg:mt-5">
+            <div
+              data-absent
+              className="p-3 rounded-xl bg-coral-pale text-coral text-sm max-lg:mt-5"
+            >
               {t(error)}
             </div>
           )}
-          {media && <PortalMaterialView media={media} item={item} />}
+          {media && (
+            <PortalMaterialView media={media} item={item} slide={slide} onSlide={onSlide} />
+          )}
         </div>
       )}
 

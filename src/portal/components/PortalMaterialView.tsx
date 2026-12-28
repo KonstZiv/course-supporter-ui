@@ -89,13 +89,17 @@ function MarkdownMaterial({ url }: { url: string }) {
 
   if (state.status === 'loading') {
     return (
-      <p className="text-ink-muted py-8 text-center">{t('portal.material.notesLoading')}</p>
+      <p data-absent className="text-ink-muted py-8 text-center">
+        {t('portal.material.notesLoading')}
+      </p>
     )
   }
   if (state.status === 'error') {
     return (
       <>
-        <p className="text-ink-muted py-8 text-center">{t('portal.material.notesFailed')}</p>
+        <p data-absent className="text-ink-muted py-8 text-center">
+          {t('portal.material.notesFailed')}
+        </p>
         <OpenLink url={url} primary />
       </>
     )
@@ -111,9 +115,13 @@ function MarkdownMaterial({ url }: { url: string }) {
 export function PortalMaterialView({
   media,
   item,
+  slide,
+  onSlide,
 }: {
   media: PortalMediaResponse
   item: PortalMaterialItem
+  slide?: number
+  onSlide?: (slide: number) => void
 }) {
   const t = useT()
   const first = purposeOf(item) === 'video'
@@ -124,7 +132,7 @@ export function PortalMaterialView({
         <p className="text-ink-muted py-8 text-center">{t('portal.material.slidesPending')}</p>
       )
     }
-    return <SlidesCarousel slides={slides} />
+    return <SlidesCarousel slides={slides} first={slide} onSlide={onSlide} />
   }
 
   if (media.kind === 'external') {

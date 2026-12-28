@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { STORAGE_KEYS } from '../../privacy/surface'
+import { forgetPlaces } from './place'
 
 // Portal student session store (Phase 6 / T4b, ratify Q5). Mirrors the
 // author app's localStorage-backed Zustand pattern (``stores/auth.ts``) but
@@ -55,6 +56,7 @@ export const usePortalSession = create<PortalSessionState>((set) => ({
     localStorage.removeItem(TENANT_KEY)
     localStorage.removeItem(STUDENT_KEY)
     localStorage.removeItem(NAME_KEY)
+    forgetPlaces()
     set({ token: null, tenantId: null, studentId: null, displayName: null })
   },
 }))
