@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
 import { PURPOSE_KEY, purposeOf } from '../purpose'
-import { PortalMaterialView } from './PortalMaterialView'
+import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
 import { PortalTestForm } from './PortalTestForm'
@@ -26,11 +26,16 @@ import type { MessageKey } from '../../i18n/translate'
 // A test answered with its answers (``test_form === true``, DD-SP-BD) has no
 // content to ask for: the server answers 404 for it, and the form is the test.
 // A backend that does not send the flag leaves the file form.
+//
+// On a phone (narrower than ``lg``) a video comes first and its name, number and
+// description under it. In the markup they stay before it, for a screen reader:
+// the article is a flex column there, and the video is ordered to its top.
 export function LessonStep({
   item,
   number,
   total,
   explainsSteps = false,
+  stepsOverlay,
   courseLanguage = null,
   onSubmitted,
 }: {
@@ -39,6 +44,8 @@ export function LessonStep({
   total: number
   // The hint for a newcomer: how to go through a lesson.
   explainsSteps?: boolean
+  // On a phone: the way to all the steps, under what the step says of itself.
+  stepsOverlay?: ReactNode
   // Step Д: the course language, read off the tree ROOT by the page. Passed
   // rather than fetched — the form needs it to say what "course language"
   // means, and the tree that carries it is already on screen.
@@ -46,6 +53,8 @@ export function LessonStep({
   onSubmitted: () => void
 }) {
   const hasContent = item.test_form !== true
+  const purpose = purposeOf(item)
+  const isVideo = purpose === 'video'
   const [media, setMedia] = useState<PortalMediaResponse | null>(null)
   const [error, setError] = useState<MessageKey | null>(null)
   const t = useT()
@@ -98,14 +107,15 @@ export function LessonStep({
   return (
     <article
       className={clsx(
-        item.kind === 'task' && 'rounded-2xl border border-canvas-dark bg-white p-5 sm:p-7',
+        'max-lg:flex max-lg:flex-col',
+        item.kind === 'task' && 'lg:rounded-2xl lg:border lg:border-canvas-dark lg:bg-white lg:p-7',
       )}
     >
       <p className="text-[0.9375rem] text-ink-muted">
         {t('portal.lesson.position', {
           n: number,
           total,
-          purpose: t(PURPOSE_KEY[purposeOf(item)]),
+          purpose: t(PURPOSE_KEY[purpose]),
         })}
       </p>
       <h2
@@ -126,17 +136,31 @@ export function LessonStep({
       {explainsSteps && (
         <p className="mt-4 rounded-xl bg-navy-pale p-4 text-ink">{t('portal.lesson.hint')}</p>
       )}
+      {(purpose === 'homework' || purpose === 'project') && (
+        <p className="mt-4 rounded-xl bg-navy-pale p-4 text-ink lg:hidden">
+          {t('portal.lesson.onComputer')}
+        </p>
+      )}
+      {stepsOverlay}
 
       {hasContent && (
-        <div className="mt-5">
+        <div className={clsx('mt-5', isVideo && 'max-lg:contents')}>
           {media === null && !error && (
-            <div className="flex items-center justify-center gap-2 text-ink-muted py-12">
+            <div
+              className={clsx(
+                'flex items-center justify-center gap-2 text-ink-muted py-12',
+                // The video's own place, so that it does not push the name down.
+                isVideo && `${VIDEO_FIRST} max-lg:aspect-video`,
+              )}
+            >
               <Loader2 size={18} className="animate-spin" />
               {t('portal.common.loading')}
             </div>
           )}
           {error && (
-            <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm">{t(error)}</div>
+            <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm max-lg:mt-5">
+              {t(error)}
+            </div>
           )}
           {media && <PortalMaterialView media={media} item={item} />}
         </div>

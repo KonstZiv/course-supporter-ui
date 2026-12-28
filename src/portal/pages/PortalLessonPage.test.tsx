@@ -138,9 +138,24 @@ const next = () => screen.queryByRole('link', { name: /^Далі: / })
 const back = () => screen.queryByRole('link', { name: 'Назад' })
 
 const scrollTo = vi.fn()
+const scrollIntoView = vi.fn()
+
+// jsdom has <dialog> without its methods: what the browser's own do beside
+// this — the page under it inert, Esc — is checked in a browser.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true
+  this.querySelector('button')?.focus()
+}
+HTMLDialogElement.prototype.close = function () {
+  if (!this.open) return
+  this.open = false
+  this.dispatchEvent(new Event('close'))
+}
 
 beforeEach(() => {
   localStorage.clear()
+  scrollIntoView.mockReset()
+  Element.prototype.scrollIntoView = scrollIntoView
   usePortalSession.getState().clear()
   for (const mock of Object.values(api)) mock.mockReset()
   portalLogin.mockReset()
@@ -606,4 +621,203 @@ describe('the hint for a newcomer', () => {
       expect(screen.queryByText(HINT)).toBeNull()
     },
   )
+})
+
+// What a phone adds. Which of it shows at which width is the stylesheet's
+// business, and jsdom has none: the widths are checked in a browser.
+describe('on a phone: the list of steps over the page', () => {
+  beforeEach(signIn)
+
+  const opener = (steps = '5 кроків') => screen.getByRole('button', { name: `Усі ${steps} заняття` })
+  const overlay = () => screen.queryByRole('dialog', { name: 'Кроки заняття' })
+  const openList = async () => {
+    fireEvent.click(opener())
+    return within(await screen.findByRole('dialog', { name: 'Кроки заняття' }))
+  }
+  const lessonOfSteps = (count: number) =>
+    section(
+      'n1',
+      'Вступ',
+      Array.from({ length: count }, (_, i) => material(`s${i + 1}`, 'video', `Відео ${i + 1}`)),
+    )
+
+  it.each([
+    [2, 'Усі 2 кроки заняття'],
+    [5, 'Усі 5 кроків заняття'],
+    [14, 'Усі 14 кроків заняття'],
+    [21, 'Усі 21 крок заняття'],
+  ])('a lesson of %i steps → «%s»', async (count, text) => {
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [lessonOfSteps(count)] })
+    openAt(`${LESSON}/n1/s1`)
+    await stepTitle('Відео 1')
+    expect(screen.getByRole('button', { name: text })).toBeInTheDocument()
+  })
+
+  it('a lesson of one step has no button', async () => {
+    openAt(`${LESSON}/n3/m6`)
+    await stepTitle('Цикл for')
+    expect(screen.queryByRole('button', { name: /^Усі / })).toBeNull()
+  })
+
+  it('stands under the description and the hint, before the material', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    const link = await screen.findByText('Відкрити / Завантажити')
+    const order = [
+      screen.getByTestId('material-description'),
+      screen.getByText(/^Проходьте кроки по порядку/),
+      opener(),
+      link,
+    ]
+    order.slice(1).forEach((el, i) => {
+      expect(order[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+  })
+
+  it('opens with the same steps and addresses, at the current one, the focus inside', async () => {
+    openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    const beside = stepLinks().map((l) => l.getAttribute('href'))
+    expect(overlay()).toBeNull()
+    const list = await openList()
+    expect(list.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(beside)
+    expect(overlay()).toContainElement(document.activeElement as HTMLElement)
+    expect(scrollIntoView.mock.contexts).toEqual([list.getByRole('link', { current: 'step' })])
+    expect(document.documentElement.style.overflow).toBe('hidden')
+  })
+
+  const CLOSINGS: [string, (router: ReturnType<typeof openAt>['router']) => unknown][] = [
+    ['the cross', () => fireEvent.click(screen.getByRole('button', { name: 'Закрити перелік кроків' }))],
+    ['Esc', () => (overlay() as HTMLDialogElement).close()],
+    ['the phone’s own back', (router) => router.navigate(-1)],
+    [
+      'the step already open',
+      () => fireEvent.click(within(overlay()!).getByRole('link', { current: 'step' })),
+    ],
+  ]
+
+  it.each(CLOSINGS)('%s closes it: the same step, the focus on the button', async (_, close) => {
+    const { router, path } = openAt(COURSE, `${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    await openList()
+    await act(async () => void (await close(router)))
+    expect(overlay()).toBeNull()
+    expect(opener()).toHaveFocus()
+    expect(path()).toBe(`${LESSON}/n1/t3`)
+    expect(document.documentElement.style.overflow).toBe('')
+    // The list leaves nothing behind it: the next "back" leaves the lesson.
+    await act(() => router.navigate(-1))
+    expect(path()).toBe(COURSE)
+  })
+
+  it('the button pressed twice opens one list, and one closing closes it', async () => {
+    const { router, path } = openAt(COURSE, `${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    const button = opener()
+    // A slow phone: the second press comes before the list is there.
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await screen.findByRole('dialog', { name: 'Кроки заняття' })
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити перелік кроків' }))
+    await waitFor(() => expect(document.documentElement.style.overflow).toBe(''))
+    expect(overlay()).toBeNull()
+    await openList()
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити перелік кроків' }))
+    await waitFor(() => expect(document.documentElement.style.overflow).toBe(''))
+    await act(() => router.navigate(-1))
+    expect(path()).toBe(COURSE)
+  })
+
+  it('beside the step: the step already open, pressed again, is no new entry', async () => {
+    const { router, path } = openAt(COURSE, `${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    const current = () => within(stepList()).getByRole('link', { current: 'step' })
+    fireEvent.click(current())
+    fireEvent.click(current())
+    await act(() => router.navigate(-1))
+    expect(path()).toBe(COURSE)
+  })
+
+  it('a step chosen opens instead of the list; back leads to the step before', async () => {
+    const { router, path } = openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    const list = await openList()
+    fireEvent.click(list.getByRole('link', { name: /Позивний/ }))
+    const chosen = await stepTitle('Позивний')
+    await waitFor(() => expect(chosen).toHaveFocus())
+    expect(overlay()).toBeNull()
+    expect(document.documentElement.style.overflow).toBe('')
+    await act(() => router.navigate(-1))
+    await stepTitle('Що таке програма')
+    expect(overlay()).toBeNull()
+    expect(path()).toBe(`${LESSON}/n1/m1`)
+  })
+})
+
+describe('on a phone: the row above and the ways on', () => {
+  beforeEach(signIn)
+
+  it('one name of the lesson, one way back to the course, one "next"', async () => {
+    openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getAllByText('Вступ')).toHaveLength(1)
+    const way = screen.getByRole('link', { name: 'Python Starter, усі заняття' })
+    expect(way.parentElement).toContainElement(screen.getByRole('heading', { level: 1 }))
+    expect(way.parentElement).toHaveClass('max-lg:flex')
+    expect(screen.getAllByRole('link', { name: /^Далі: / })).toHaveLength(1)
+    expect(screen.getAllByRole('link', { name: 'Назад' })).toHaveLength(1)
+  })
+
+  it('the name of a video step is read before its video', async () => {
+    api.material.mockResolvedValue({
+      kind: 'external',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      slide_urls: null,
+    })
+    openAt(`${LESSON}/n1/m1`)
+    const title = await stepTitle('Що таке програма')
+    const play = await screen.findByRole('button', { name: /^Відтворити відео/ })
+    expect(title.compareDocumentPosition(play) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(play.closest('.max-lg\\:order-first')).not.toBeNull()
+  })
+})
+
+describe('on a phone: the word about a computer', () => {
+  beforeEach(signIn)
+  const COMPUTER =
+    "Це завдання зручніше виконувати на комп'ютері. Увійдіть у портал там, " +
+    'і воно чекатиме на вас на тому самому кроці.'
+  const lesson = section('n1', 'Вступ', [
+    material('m1', 'video', 'Відео'),
+    task('h1', 'task', 'Домашнє'),
+    task('h2', 'short_task', 'Коротке'),
+    task('p1', 'project', 'Проєкт курсу'),
+    task('q1', 'test', 'Тест у формі', { test_form: true }),
+    task('q2', 'test', 'Тест файлом'),
+  ])
+  beforeEach(() => {
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [lesson] })
+  })
+
+  it.each([
+    ['h1', 'Домашнє'],
+    ['h2', 'Коротке'],
+    ['p1', 'Проєкт курсу'],
+  ])('is on a step where a file is sent (%s), and not on a computer', async (id, name) => {
+    openAt(`${LESSON}/n1/${id}`)
+    await stepTitle(name)
+    expect(screen.getByText(COMPUTER)).toHaveClass('lg:hidden')
+  })
+
+  it.each([
+    ['m1', 'Відео'],
+    ['q1', 'Тест у формі'],
+    ['q2', 'Тест файлом'],
+  ])('is not on a material or a test (%s)', async (id, name) => {
+    openAt(`${LESSON}/n1/${id}`)
+    await stepTitle(name)
+    expect(screen.queryByText(COMPUTER)).toBeNull()
+  })
 })
