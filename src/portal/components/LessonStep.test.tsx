@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { PortalMaterialPanel } from './PortalMaterialPanel'
+import { LessonStep } from './LessonStep'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import type { PortalMaterialItem } from '../types'
 
@@ -44,7 +44,7 @@ const TASK: PortalMaterialItem = {
   order: 0,
   task_type: null,
   base: null,
-  overlay: { submission_status: 'none', presentation: null, last: null, best: null },
+  overlay: { presentation: null, last: null, best: null },
 }
 const MATERIAL: PortalMaterialItem = {
   ...TASK,
@@ -53,9 +53,14 @@ const MATERIAL: PortalMaterialItem = {
   overlay: null,
 }
 
+// jsdom has no scrolling; a step opened goes to the top of the page.
+beforeEach(() => {
+  window.scrollTo = vi.fn() as typeof window.scrollTo
+})
+
 const EXTERNAL = { kind: 'external' as const, url: 'https://x', slide_urls: null }
 
-describe('PortalMaterialPanel (c3a submit wiring)', () => {
+describe('LessonStep (c3a submit wiring)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockedMaterial.mockResolvedValue(EXTERNAL)
@@ -63,7 +68,7 @@ describe('PortalMaterialPanel (c3a submit wiring)', () => {
   })
 
   it('renders the submit form for a task item', async () => {
-    render(<PortalMaterialPanel item={TASK} onClose={vi.fn()} onSubmitted={vi.fn()} />)
+    render(<LessonStep item={TASK} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() =>
       expect(screen.getByText('Надіслати рішення')).toBeInTheDocument(),
     )
@@ -71,7 +76,7 @@ describe('PortalMaterialPanel (c3a submit wiring)', () => {
 
   it('renders no submit form for a regular material item', async () => {
     render(
-      <PortalMaterialPanel item={MATERIAL} onClose={vi.fn()} onSubmitted={vi.fn()} />,
+      <LessonStep item={MATERIAL} number={1} total={1} onSubmitted={vi.fn()} />,
     )
     await waitFor(() =>
       expect(screen.getByText('Відкрити / Завантажити')).toBeInTheDocument(),
@@ -86,7 +91,7 @@ describe('PortalMaterialPanel (c3a submit wiring)', () => {
       duplicate: false,
     })
     const onSubmitted = vi.fn()
-    render(<PortalMaterialPanel item={TASK} onClose={vi.fn()} onSubmitted={onSubmitted} />)
+    render(<LessonStep item={TASK} number={1} total={1} onSubmitted={onSubmitted} />)
     await waitFor(() =>
       expect(screen.getByLabelText('Файл рішення')).toBeInTheDocument(),
     )
@@ -99,12 +104,12 @@ describe('PortalMaterialPanel (c3a submit wiring)', () => {
 
   it('shows the "Мої спроби" section for a task, not for a material (c3b)', async () => {
     const { rerender } = render(
-      <PortalMaterialPanel item={TASK} onClose={vi.fn()} onSubmitted={vi.fn()} />,
+      <LessonStep item={TASK} number={1} total={1} onSubmitted={vi.fn()} />,
     )
     await waitFor(() => expect(screen.getByText('Мої спроби')).toBeInTheDocument())
 
     rerender(
-      <PortalMaterialPanel item={MATERIAL} onClose={vi.fn()} onSubmitted={vi.fn()} />,
+      <LessonStep item={MATERIAL} number={1} total={1} onSubmitted={vi.fn()} />,
     )
     await waitFor(() =>
       expect(screen.getByText('Відкрити / Завантажити')).toBeInTheDocument(),
@@ -118,7 +123,7 @@ describe('PortalMaterialPanel (c3a submit wiring)', () => {
       status: 'received',
       duplicate: false,
     })
-    render(<PortalMaterialPanel item={TASK} onClose={vi.fn()} onSubmitted={vi.fn()} />)
+    render(<LessonStep item={TASK} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() => expect(mockedSubmissions).toHaveBeenCalledTimes(1)) // initial
     fireEvent.change(screen.getByLabelText('Файл рішення'), {
       target: { files: [new File(['print()'], 'a.py')] },
@@ -137,40 +142,32 @@ const projectTask = (base: PortalMaterialItem['base']): PortalMaterialItem => ({
 
 const DL_BTN = /завантажити базовий проєкт/i
 
-describe('PortalMaterialPanel — project base affordance + marker (KD18 P5)', () => {
+describe('LessonStep — project base affordance + purpose (KD18 P5)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockedMaterial.mockResolvedValue(EXTERNAL)
     mockedSubmissions.mockResolvedValue([])
   })
 
-  it('renders the "Проєкт" marker in the header for a project task', async () => {
+  it('says "Проєкт" over the name of a project task', async () => {
     render(
-      <PortalMaterialPanel
-        item={projectTask(null)}
-        onClose={vi.fn()}
-        onSubmitted={vi.fn()}
-      />,
+      <LessonStep item={projectTask(null)} number={1} total={1} onSubmitted={vi.fn()} />,
     )
-    await waitFor(() => expect(screen.getByText('Проєкт')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Крок 1 з 1. Проєкт')).toBeInTheDocument())
   })
 
-  it('no marker and no base section for a non-project task', async () => {
-    render(<PortalMaterialPanel item={TASK} onClose={vi.fn()} onSubmitted={vi.fn()} />)
+  it('homework, and no base section, for a non-project task', async () => {
+    render(<LessonStep item={TASK} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('Мої спроби')).toBeInTheDocument())
-    expect(screen.queryByText('Проєкт')).not.toBeInTheDocument()
+    expect(screen.getByText('Крок 1 з 1. Домашнє завдання')).toBeInTheDocument()
     expect(screen.queryByText('Базовий проєкт')).not.toBeInTheDocument()
   })
 
   it('base=null (base-less project) → no base section, submit still allowed', async () => {
     render(
-      <PortalMaterialPanel
-        item={projectTask(null)}
-        onClose={vi.fn()}
-        onSubmitted={vi.fn()}
-      />,
+      <LessonStep item={projectTask(null)} number={1} total={1} onSubmitted={vi.fn()} />,
     )
-    await waitFor(() => expect(screen.getByText('Проєкт')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Крок 1 з 1. Проєкт')).toBeInTheDocument())
     expect(screen.queryByText('Базовий проєкт')).not.toBeInTheDocument()
     expect(screen.getByText('Надіслати рішення')).toBeInTheDocument()
   })
@@ -179,9 +176,10 @@ describe('PortalMaterialPanel — project base affordance + marker (KD18 P5)', (
     mockedBase.mockResolvedValue({ original_url: 'https://s3/orig.zip?sig=1' })
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
     render(
-      <PortalMaterialPanel
+      <LessonStep
         item={projectTask({ version: 1, snapshot_hash: 'h1', state: 'ready' })}
-        onClose={vi.fn()}
+        number={1}
+        total={1}
         onSubmitted={vi.fn()}
       />,
     )
@@ -197,9 +195,10 @@ describe('PortalMaterialPanel — project base affordance + marker (KD18 P5)', (
 
   it('base pending → disabled button + hint (NOT collapsed with base=null)', async () => {
     render(
-      <PortalMaterialPanel
+      <LessonStep
         item={projectTask({ version: 1, snapshot_hash: null, state: 'pending' })}
-        onClose={vi.fn()}
+        number={1}
+        total={1}
         onSubmitted={vi.fn()}
       />,
     )
@@ -210,9 +209,10 @@ describe('PortalMaterialPanel — project base affordance + marker (KD18 P5)', (
 
   it('base failed → disabled button + hint', async () => {
     render(
-      <PortalMaterialPanel
+      <LessonStep
         item={projectTask({ version: 2, snapshot_hash: null, state: 'failed' })}
-        onClose={vi.fn()}
+        number={1}
+        total={1}
         onSubmitted={vi.fn()}
       />,
     )
@@ -228,9 +228,10 @@ describe('PortalMaterialPanel — project base affordance + marker (KD18 P5)', (
       }),
     )
     render(
-      <PortalMaterialPanel
+      <LessonStep
         item={projectTask({ version: 1, snapshot_hash: 'h1', state: 'ready' })}
-        onClose={vi.fn()}
+        number={1}
+        total={1}
         onSubmitted={vi.fn()}
       />,
     )
@@ -249,7 +250,7 @@ describe('PortalMaterialPanel — project base affordance + marker (KD18 P5)', (
 // tests still go by file — keeps the file form (DD-SP-BD).
 const TEST_TASK: PortalMaterialItem = { ...TASK, id: 't7', task_type: 'test' }
 
-describe('PortalMaterialPanel — форма тесту лише за test_form (задача 07)', () => {
+describe('LessonStep — форма тесту лише за test_form (задача 07)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockedMaterial.mockResolvedValue(EXTERNAL)
@@ -272,14 +273,17 @@ describe('PortalMaterialPanel — форма тесту лише за test_form 
 
   it('test_form true → the test form stands in place of the file form', async () => {
     render(
-      <PortalMaterialPanel
+      <LessonStep
         item={{ ...TEST_TASK, test_form: true }}
-        onClose={vi.fn()}
+        number={1}
+        total={1}
         onSubmitted={vi.fn()}
       />,
     )
     await waitFor(() => expect(screen.getByText('Відповіді на тест')).toBeInTheDocument())
     expect(mockedTestStructure).toHaveBeenCalledWith('t7')
+    // The server answers 404 for the content of a test written in the system.
+    expect(mockedMaterial).not.toHaveBeenCalled()
     expect(screen.queryByLabelText('Файл рішення')).not.toBeInTheDocument()
     // The attempts list stays below it, as for a file.
     expect(screen.getByText('Мої спроби')).toBeInTheDocument()
@@ -290,7 +294,7 @@ describe('PortalMaterialPanel — форма тесту лише за test_form 
     ['the flag is false', false],
   ])('the test form does not appear when %s — the file form stays', async (_, flag) => {
     const item = flag === undefined ? TEST_TASK : { ...TEST_TASK, test_form: flag }
-    render(<PortalMaterialPanel item={item} onClose={vi.fn()} onSubmitted={vi.fn()} />)
+    render(<LessonStep item={item} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() => expect(screen.getByLabelText('Файл рішення')).toBeInTheDocument())
     expect(screen.queryByText('Відповіді на тест')).not.toBeInTheDocument()
     expect(mockedTestStructure).not.toHaveBeenCalled()
@@ -308,7 +312,7 @@ describe('PortalMaterialPanel — форма тесту лише за test_form 
         },
       }),
     )
-    render(<PortalMaterialPanel item={TEST_TASK} onClose={vi.fn()} onSubmitted={vi.fn()} />)
+    render(<LessonStep item={TEST_TASK} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() => expect(screen.getByLabelText('Файл рішення')).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('Файл рішення'), {
       target: { files: [new File(['а'], 'answers.txt')] },
@@ -326,7 +330,7 @@ describe('PortalMaterialPanel — форма тесту лише за test_form 
   })
 })
 
-describe("PortalMaterialPanel — the material's description", () => {
+describe("LessonStep — the material's description", () => {
   const DESCRIPTION = 'Про змінні, **типи** та <b>оператори</b>.'
 
   beforeEach(() => {
@@ -337,9 +341,10 @@ describe("PortalMaterialPanel — the material's description", () => {
 
   it('shows the description as plain text under the name', async () => {
     render(
-      <PortalMaterialPanel
+      <LessonStep
         item={{ ...MATERIAL, description: DESCRIPTION }}
-        onClose={vi.fn()}
+        number={1}
+        total={1}
         onSubmitted={vi.fn()}
       />,
     )
@@ -359,11 +364,7 @@ describe("PortalMaterialPanel — the material's description", () => {
     ['absent (an older backend)', undefined],
   ])('shows nothing for a description that is %s', async (_, description) => {
     render(
-      <PortalMaterialPanel
-        item={{ ...MATERIAL, description }}
-        onClose={vi.fn()}
-        onSubmitted={vi.fn()}
-      />,
+      <LessonStep item={{ ...MATERIAL, description }} number={1} total={1} onSubmitted={vi.fn()} />,
     )
     await screen.findByText('Відкрити / Завантажити')
     expect(screen.queryByTestId('material-description')).toBeNull()

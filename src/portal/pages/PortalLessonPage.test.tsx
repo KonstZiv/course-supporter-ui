@@ -1,0 +1,552 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import type { PortalMaterialItem, PortalMaterialTreeNode } from '../types'
+
+// The lesson page by its address, through the real router of the portal; its
+// requests are mocked.
+
+const api = vi.hoisted(() => ({
+  me: vi.fn(),
+  courseMaterials: vi.fn(),
+  material: vi.fn(),
+  submissions: vi.fn(),
+  submitTask: vi.fn(),
+  testStructure: vi.fn(),
+  estimateTask: vi.fn(),
+  submissionPolicy: vi.fn(),
+  languages: vi.fn(),
+  billingOutlook: vi.fn(),
+}))
+const portalLogin = vi.hoisted(() => vi.fn())
+vi.mock('../api/portalClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/portalClient')>()
+  return { ...actual, portalLogin, portalApi: { ...actual.portalApi, ...api } }
+})
+
+import { PortalApp } from '../App'
+import { PortalApiError } from '../api/portalClient'
+import { usePortalSession } from '../stores/session'
+
+const T = '019eda80-67ea-7060-b4c4-9dc85761690e'
+const COURSE = `/${T}/courses/r`
+const LESSON = `${COURSE}/lessons`
+
+const NO_ATTEMPTS = { presentation: null, last: null, best: null }
+const IN_REVIEW = {
+  presentation: { state: 'in_progress' as const, reason_code: null },
+  last: { score: null, verdict: null },
+  best: null,
+}
+
+const material = (
+  id: string,
+  source_type: PortalMaterialItem['source_type'],
+  label: string,
+  description: string | null = null,
+): PortalMaterialItem => ({
+  id,
+  kind: 'material',
+  label,
+  description,
+  source_type,
+  order: 0,
+  task_type: null,
+  base: null,
+  overlay: null,
+  test_form: false,
+})
+
+const task = (
+  id: string,
+  task_type: string,
+  label: string,
+  more: Partial<PortalMaterialItem> = {},
+): PortalMaterialItem => ({
+  ...material(id, 'text', label),
+  kind: 'task',
+  task_type,
+  overlay: NO_ATTEMPTS,
+  ...more,
+})
+
+const section = (
+  id: string,
+  title: string,
+  documents: PortalMaterialItem[],
+  children: PortalMaterialTreeNode[] = [],
+): PortalMaterialTreeNode => ({ id, title, order: 0, default_language: null, documents, children })
+
+const LONG_NAME = 'Дуже довга назва матеріалу, яку автор написав повністю і яку студент має прочитати до кінця'
+
+const FIRST_LESSON = section(
+  'n1',
+  'Вступ',
+  [
+    material('m1', 'video', 'Що таке програма', 'Навіщо компʼютеру інструкції.'),
+    task('t2', 'test', 'Перевірте себе', { source_type: 'test_object' as never, test_form: true }),
+    task('t3', 'task', 'Позивний', { description: 'Напишіть свою першу програму.' }),
+  ],
+  [
+    section(
+      'n1a',
+      'Для допитливих',
+      [material('m4', 'presentation', LONG_NAME, 'Усі слайди.')],
+      [section('n1b', 'Ще глибше', [task('t5', 'short_task', 'Квиток на Місяць')])],
+    ),
+    section('n1c', 'Підрозділ без матеріалів', []),
+  ],
+)
+
+const TREE: PortalMaterialTreeNode = {
+  ...section(
+    'r',
+    'Python Starter',
+    [material('m0', 'text', 'Як влаштовано курс'), material('m00', 'web', 'Сайт курсу')],
+    [
+      FIRST_LESSON,
+      section('n2', 'Умови', [], [section('n2a', 'Порожній підрозділ', [])]),
+      section('n3', 'Цикли', [material('m6', 'video', 'Цикл for')]),
+    ],
+  ),
+  default_language: 'ukr',
+}
+
+const EXTERNAL = { kind: 'external' as const, url: 'https://example.com/x', slide_urls: null }
+
+function signIn() {
+  usePortalSession.getState().setSession({
+    token: 'jwt',
+    tenantId: T,
+    studentId: '019edaa5-1111-7000-8000-000000000001',
+    displayName: 'Олена',
+  })
+}
+
+function openAt(...entries: string[]) {
+  const router = createMemoryRouter([{ path: '*', element: <PortalApp /> }], {
+    initialEntries: entries,
+  })
+  const view = render(<RouterProvider router={router} />)
+  return { router, view, path: () => router.state.location.pathname }
+}
+
+const stepTitle = (name: string) => screen.findByRole('heading', { level: 2, name })
+const stepList = () => screen.getByRole('navigation', { name: 'Кроки заняття' })
+const stepLinks = () => within(stepList()).getAllByRole('link')
+const next = () => screen.queryByRole('link', { name: /^Далі: / })
+const back = () => screen.queryByRole('link', { name: 'Назад' })
+
+const scrollTo = vi.fn()
+
+beforeEach(() => {
+  localStorage.clear()
+  usePortalSession.getState().clear()
+  for (const mock of Object.values(api)) mock.mockReset()
+  portalLogin.mockReset()
+  scrollTo.mockReset()
+  window.scrollTo = scrollTo as typeof window.scrollTo
+  api.me.mockResolvedValue({ interface_language: null })
+  api.courseMaterials.mockResolvedValue(TREE)
+  api.material.mockResolvedValue(EXTERNAL)
+  api.submissions.mockResolvedValue([])
+  api.languages.mockResolvedValue({ items: [], total: 0 })
+  api.submissionPolicy.mockResolvedValue({ policies: {} })
+  api.estimateTask.mockResolvedValue({
+    price_units: 0,
+    available_units: 0,
+    enough: true,
+    missing_units: 0,
+    charging_enabled: false,
+    basis: 'typical',
+    paid_by: 'self',
+  })
+  api.testStructure.mockResolvedValue({
+    version: 'v1',
+    accepting_answers: true,
+    questions: [{ number: '1', text: 'Що виведе print(2)?', options: [{ label: 'а', text: '2' }] }],
+  })
+  api.billingOutlook.mockResolvedValue({
+    reviews_left: null,
+    warning: null,
+    expiring_soon: null,
+    paid_by: 'self',
+  })
+})
+
+describe('the address of a step', () => {
+  beforeEach(signIn)
+
+  it('opens that very step, and the same one after a reload', async () => {
+    const { view, path } = openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    expect(screen.getByText('Крок 3 з 5. Домашнє завдання')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Вступ' })).toBeInTheDocument()
+    view.unmount()
+    openAt(path())
+    await stepTitle('Позивний')
+  })
+
+  it('without a step opens the first one and leaves no entry of its own behind', async () => {
+    const { router, path } = openAt(COURSE, `${LESSON}/n1`)
+    await stepTitle('Що таке програма')
+    expect(path()).toBe(`${LESSON}/n1/m1`)
+    await act(() => router.navigate(-1))
+    expect(path()).toBe(COURSE)
+  })
+
+  it.each([
+    ['a step that is not in the lesson', `${LESSON}/n1/m6`],
+    ['an unknown step', `${LESSON}/n1/gone`],
+    ['an unknown lesson', `${LESSON}/gone/m1`],
+    ['an unknown lesson without a step', `${LESSON}/gone`],
+    ['a nested section, which is not a lesson', `${LESSON}/n1a/m4`],
+  ])('%s → «Матеріал недоступний.» and the way back', async (_, address) => {
+    openAt(address)
+    expect(await screen.findByText('Матеріал недоступний.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Python Starter, усі заняття' })).toHaveAttribute(
+      'href',
+      COURSE,
+    )
+    expect(api.material).not.toHaveBeenCalled()
+  })
+
+  it('a lesson without materials says it is being prepared', async () => {
+    openAt(`${LESSON}/n2`)
+    expect(await screen.findByText('Заняття ще готується.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Умови' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [404, 'Курс не знайдено.'],
+    [500, 'Не вдалося завантажити матеріали курсу.'],
+  ])('the course answers %i → «%s»', async (status, text) => {
+    api.courseMaterials.mockRejectedValue(new PortalApiError(status, 'x'))
+    openAt(`${LESSON}/n1/m1`)
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+})
+
+describe('sign-in', () => {
+  it('without a session brings the student back to the same step', async () => {
+    portalLogin.mockResolvedValue({
+      access_token: 'jwt',
+      token_type: 'bearer',
+      student_id: '019edaa5-1111-7000-8000-000000000001',
+      display_name: 'Олена',
+      interface_language: null,
+    })
+    const { path } = openAt(`${LESSON}/n1/t3`)
+    fireEvent.change(await screen.findByLabelText('Логін'), { target: { value: 'olena' } })
+    fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: /Увійти/ }))
+    await stepTitle('Позивний')
+    expect(path()).toBe(`${LESSON}/n1/t3`)
+  })
+})
+
+describe('the list of steps', () => {
+  beforeEach(signIn)
+
+  it('numbers the steps through the nested sections, in the order of the tree', async () => {
+    openAt(`${LESSON}/n1/t2`)
+    await stepTitle('Перевірте себе')
+    const links = stepLinks()
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(
+      ['m1', 't2', 't3', 'm4', 't5'].map((id) => `${LESSON}/n1/${id}`),
+    )
+    links.forEach((link, i) => expect(link).toHaveTextContent(new RegExp(`^${i + 1}`)))
+    const headings = within(stepList()).getAllByRole('heading', { level: 3 })
+    expect(headings.map((h) => h.textContent)).toEqual(['Для допитливих', 'Ще глибше'])
+  })
+
+  it('marks the current step, and only it', async () => {
+    openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    expect(stepLinks().map((l) => l.getAttribute('aria-current'))).toEqual([
+      null,
+      null,
+      'step',
+      null,
+      null,
+    ])
+  })
+
+  it('says the purpose of every step, and the state of a task', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    const [video, test, homework, slides] = stepLinks()
+    expect(video).toHaveTextContent('Навчальне відео')
+    expect(video).not.toHaveTextContent('Не здано')
+    expect(test).toHaveTextContent('Тест')
+    expect(test).toHaveTextContent('Не здано')
+    expect(homework).toHaveTextContent('Домашнє завдання')
+    expect(slides).toHaveTextContent('Презентація')
+  })
+
+  it('describes only the steps after the current one', async () => {
+    openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    const list = within(stepList())
+    expect(list.queryByText('Навіщо компʼютеру інструкції.')).toBeNull()
+    expect(list.queryByText('Напишіть свою першу програму.')).toBeNull()
+    expect(list.getByText('Усі слайди.')).toBeInTheDocument()
+    // The current step's own description stands by the step, a task's too.
+    expect(screen.getByTestId('material-description')).toHaveTextContent(
+      'Напишіть свою першу програму.',
+    )
+  })
+
+  it('writes a long name in full', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    const name = within(stepList()).getByText(LONG_NAME)
+    for (let el: Element | null = name; el !== null && el !== stepList(); el = el.parentElement) {
+      expect(el.className).not.toMatch(/truncate|line-clamp|text-ellipsis|whitespace-nowrap/)
+    }
+  })
+
+  it('cuts a long description to three lines; by the step itself it is whole', async () => {
+    const long = 'Лапки, плюс, зірочка і зворотна коса риска. '.repeat(11).trim()
+    const lesson = section('n1', 'Вступ', [
+      material('m1', 'video', 'Рядки', long),
+      material('m2', 'video', 'Числа', long),
+    ])
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [lesson] })
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Рядки')
+    expect(within(stepList()).getByText(long)).toHaveClass('line-clamp-3')
+    const whole = screen.getByTestId('material-description')
+    expect(whole).toHaveTextContent(long)
+    for (let el: Element | null = whole; el !== null; el = el.parentElement) {
+      expect(el.className).not.toMatch(/truncate|line-clamp|text-ellipsis|overflow-hidden/)
+    }
+  })
+
+  it('materials outside the sections: the course itself, without the lessons', async () => {
+    openAt(`${LESSON}/r/m00`)
+    await stepTitle('Сайт курсу')
+    expect(screen.getByText('Крок 2 з 2. Вебсторінка')).toBeInTheDocument()
+    expect(stepLinks()).toHaveLength(2)
+    expect(next()).toHaveTextContent('Далі: наступне заняття')
+    expect(next()).toHaveAttribute('href', `${LESSON}/n1/m1`)
+  })
+})
+
+describe('back and next', () => {
+  beforeEach(signIn)
+
+  it('the first step has no way back; next names what comes', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    expect(back()).toBeNull()
+    expect(next()).toHaveTextContent('Далі: тест')
+    fireEvent.click(next()!)
+    await stepTitle('Перевірте себе')
+    expect(back()).toHaveAttribute('href', `${LESSON}/n1/m1`)
+    expect(next()).toHaveTextContent('Далі: домашнє завдання')
+  })
+
+  it('the last step leads to the next lesson that has materials', async () => {
+    openAt(`${LESSON}/n1/t5`)
+    await stepTitle('Квиток на Місяць')
+    expect(next()).toHaveTextContent('Далі: наступне заняття')
+    fireEvent.click(next()!)
+    await stepTitle('Цикл for')
+    expect(screen.getByRole('heading', { level: 1, name: 'Цикли' })).toBeInTheDocument()
+  })
+
+  it('the last step of the last lesson has no next, and no button that does nothing', async () => {
+    openAt(`${LESSON}/n3/m6`)
+    await stepTitle('Цикл for')
+    expect(next()).toBeNull()
+    expect(back()).toBeNull()
+  })
+
+  it('stand after the form and the attempts of a task', async () => {
+    openAt(`${LESSON}/n1/t3`)
+    await stepTitle('Позивний')
+    const attempts = await screen.findByText('Ще немає спроб.')
+    expect(
+      attempts.compareDocumentPosition(back()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+})
+
+describe('a step opened', () => {
+  beforeEach(signIn)
+
+  it('asks for its own content once, and for no other step', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    await screen.findByText('Відкрити / Завантажити')
+    expect(api.material.mock.calls).toEqual([['m1']])
+    fireEvent.click(stepLinks()[2]!)
+    await stepTitle('Позивний')
+    await screen.findByText('Відкрити / Завантажити')
+    expect(api.material.mock.calls).toEqual([['m1'], ['t3']])
+    expect(api.courseMaterials).toHaveBeenCalledTimes(1)
+  })
+
+  it('a test answered in the form: its content is not asked for, and nothing is red', async () => {
+    // The server answers 404 for a test written in the system.
+    api.material.mockRejectedValue(new PortalApiError(404, 'Material not found.'))
+    openAt(`${LESSON}/n1/t2`)
+    await screen.findByText('Відповіді на тест')
+    await screen.findByText('Ще немає спроб.')
+    expect(api.material).not.toHaveBeenCalled()
+    expect(screen.queryByText('Матеріал недоступний.')).toBeNull()
+    expect(screen.queryByText('Завантаження…')).toBeNull()
+  })
+
+  it('goes to the top of the page and moves the focus to the name of the step', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    scrollTo.mockClear()
+    fireEvent.click(next()!)
+    expect(await stepTitle('Перевірте себе')).toHaveFocus()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' })
+  })
+
+  it('starts the form of the next task empty', async () => {
+    openAt(`${LESSON}/n1/t3`)
+    fireEvent.change(await screen.findByLabelText('Коментар'), { target: { value: 'мій код' } })
+    fireEvent.change(screen.getByLabelText('Файл рішення'), {
+      target: { files: [new File(['print()'], 'a.py')] },
+    })
+    expect(screen.getByRole('button', { name: 'Надіслати' })).toBeEnabled()
+    fireEvent.click(stepLinks()[4]!)
+    await stepTitle('Квиток на Місяць')
+    expect(screen.getByLabelText('Коментар')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Надіслати' })).toBeDisabled()
+    expect(api.submissions.mock.calls).toEqual([['t3'], ['t5']])
+  })
+
+  it('starts the next test without the ticks of the last one', async () => {
+    const twoTests = section('n1', 'Вступ', [
+      task('t1', 'test', 'Тест один', { test_form: true }),
+      task('t2', 'test', 'Тест два', { test_form: true }),
+    ])
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [twoTests] })
+    openAt(`${LESSON}/n1/t1`)
+    fireEvent.click(await screen.findByRole('checkbox'))
+    expect(screen.getByRole('checkbox')).toBeChecked()
+    fireEvent.click(next()!)
+    await stepTitle('Тест два')
+    expect(await screen.findByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('starts the next video unplayed, the same video too', async () => {
+    api.material.mockResolvedValue({
+      kind: 'external',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      slide_urls: null,
+    })
+    const videos = section('n1', 'Вступ', [
+      material('v1', 'video', 'Перше'),
+      material('v2', 'video', 'Друге'),
+    ])
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [videos] })
+    openAt(`${LESSON}/n1/v1`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Відтворити відео: Перше' }))
+    expect(screen.getByTitle('Перше')).toBeInTheDocument()
+    fireEvent.click(next()!)
+    await stepTitle('Друге')
+    expect(await screen.findByRole('button', { name: 'Відтворити відео: Друге' })).toBeInTheDocument()
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+})
+
+describe('after a submission', () => {
+  beforeEach(signIn)
+
+  it('the step stays, its state in the list is new, its content is not asked for again', async () => {
+    const { path } = openAt(`${LESSON}/n1/t3`)
+    fireEvent.change(await screen.findByLabelText('Файл рішення'), {
+      target: { files: [new File(['print()'], 'a.py')] },
+    })
+    api.submitTask.mockResolvedValue({ submission_id: 's', status: 'received', duplicate: false })
+    let answer: (tree: PortalMaterialTreeNode) => void = () => undefined
+    api.courseMaterials.mockReturnValue(
+      new Promise<PortalMaterialTreeNode>((resolve) => {
+        answer = resolve
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+    // While the tree is read again the page stands as it was.
+    expect(screen.getByRole('heading', { level: 2, name: 'Позивний' })).toBeInTheDocument()
+    expect(screen.getByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    const reviewed = FIRST_LESSON.documents.map((d) =>
+      d.id === 't3' ? { ...d, overlay: IN_REVIEW } : d,
+    )
+    await act(async () =>
+      answer({ ...TREE, children: [{ ...FIRST_LESSON, documents: reviewed }] }),
+    )
+    expect(stepLinks()[2]).toHaveTextContent('На перевірці')
+    expect(screen.getByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    expect(path()).toBe(`${LESSON}/n1/t3`)
+    expect(api.material.mock.calls).toEqual([['t3']])
+    expect(api.submissions).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the hint for a newcomer', () => {
+  beforeEach(signIn)
+  const HINT =
+    'Проходьте кроки по порядку: відео, короткий тест, а наприкінці домашнє завдання. ' +
+    'Щоб іти далі, натискайте кнопку внизу.'
+
+  it('stands on the first step of the first lesson', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    expect(screen.getByText(HINT)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the second step', `${LESSON}/n1/t2`, 'Перевірте себе'],
+    ['another lesson', `${LESSON}/n3/m6`, 'Цикл for'],
+    ['the materials outside the lessons', `${LESSON}/r/m0`, 'Як влаштовано курс'],
+  ])('is not on %s', async (_, address, name) => {
+    openAt(address)
+    await stepTitle(name)
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+
+  it('is not on a later lesson made of the same steps', async () => {
+    const later = section('n9', 'Цикли', [
+      material('m9', 'video', 'Цикл for'),
+      task('t9', 'test', 'Тест про цикли'),
+      task('t10', 'task', 'Таблиця множення'),
+    ])
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [FIRST_LESSON, later] })
+    openAt(`${LESSON}/n9/m9`)
+    await stepTitle('Цикл for')
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+
+  it('is gone once the student has sent any work in the course', async () => {
+    const later = section('n3', 'Цикли', [task('t9', 'task', 'Таблиця', { overlay: IN_REVIEW })])
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [FIRST_LESSON, later] })
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+
+  it.each([['m1'], ['t2'], ['homework']])(
+    'is not shown in a lesson without what it names (%s)',
+    async (missing) => {
+      const documents = [
+        material('m0a', 'text', 'Початок'),
+        ...FIRST_LESSON.documents.filter((d) => d.id !== (missing === 'homework' ? 't3' : missing)),
+      ]
+      api.courseMaterials.mockResolvedValue({
+        ...TREE,
+        children: [{ ...FIRST_LESSON, documents, children: [] }],
+      })
+      openAt(`${LESSON}/n1/m0a`)
+      await stepTitle('Початок')
+      expect(screen.queryByText(HINT)).toBeNull()
+    },
+  )
+})

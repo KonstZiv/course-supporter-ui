@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useT } from '../../i18n/LanguageContext'
 import {
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { PortalMaterialItem, PortalMaterialTreeNode, PortalSourceType } from '../types'
+import { hasMaterials, lessonOf } from '../lessons'
 import { SubmissionBadge } from './SubmissionBadge'
 
 const ICON_BY_SOURCE: Record<PortalSourceType, LucideIcon> = {
@@ -28,79 +30,136 @@ function iconFor(sourceType: string): LucideIcon {
   return ICON_BY_SOURCE[sourceType as PortalSourceType] ?? FileText
 }
 
-function DocumentRow({
-  item,
-  onSelect,
-}: {
-  item: PortalMaterialItem
-  onSelect: (item: PortalMaterialItem) => void
-}) {
+/** Where a lesson opens, or one step of it. */
+type AddressOf = (lessonId: string, materialId?: string) => string
+
+function DocumentRow({ item, to }: { item: PortalMaterialItem; to: string }) {
   const Icon = iconFor(item.source_type)
   return (
-    <button
-      onClick={() => onSelect(item)}
-      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left
+    <Link
+      to={to}
+      className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2 rounded-lg
                  hover:bg-canvas-dark/50 transition-colors"
     >
-      <Icon size={16} className="text-ink-muted shrink-0" />
-      <span className="flex-1 text-ink truncate">{item.label}</span>
+      <Icon size={16} className="text-ink-muted shrink-0" aria-hidden />
+      <span className="flex-1 min-w-[60%] break-words text-ink">{item.label}</span>
       {item.kind === 'task' && item.overlay && (
         <SubmissionBadge overlay={item.overlay} />
       )}
-    </button>
+    </Link>
   )
 }
 
-function TreeNode({
-  node,
-  onSelect,
+/** The materials of a section: its own, then its nested sections, open and foldable. */
+function SectionContent({
+  section,
+  lessonId,
+  addressOf,
 }: {
-  node: PortalMaterialTreeNode
-  onSelect: (item: PortalMaterialItem) => void
+  section: PortalMaterialTreeNode
+  lessonId: string
+  addressOf: AddressOf
 }) {
+  return (
+    <div className="pl-4 border-l border-canvas-dark/40 ml-3">
+      {section.documents.map((doc) => (
+        <DocumentRow key={doc.id} item={doc} to={addressOf(lessonId, doc.id)} />
+      ))}
+      {section.children.map((child) => (
+        <NestedSection key={child.id} section={child} lessonId={lessonId} addressOf={addressOf} />
+      ))}
+    </div>
+  )
+}
+
+function NestedSection(props: {
+  section: PortalMaterialTreeNode
+  lessonId: string
+  addressOf: AddressOf
+}) {
+  const { section } = props
   const [expanded, setExpanded] = useState(true)
-  const hasContent = node.children.length > 0 || node.documents.length > 0
+  const hasContent = section.children.length > 0 || section.documents.length > 0
+  const Chevron = expanded ? ChevronDown : ChevronRight
   return (
     <div>
       <button
+        type="button"
         onClick={() => setExpanded((e) => !e)}
+        aria-expanded={hasContent ? expanded : undefined}
         className="w-full flex items-center gap-2 px-2 py-2 rounded-lg text-left
                    font-medium text-ink hover:bg-canvas-dark/40 transition-colors"
       >
         {hasContent ? (
-          expanded ? (
-            <ChevronDown size={16} className="text-ink-muted shrink-0" />
-          ) : (
-            <ChevronRight size={16} className="text-ink-muted shrink-0" />
-          )
+          <Chevron size={16} className="text-ink-muted shrink-0" aria-hidden />
         ) : (
           <span className="w-4 shrink-0" />
         )}
-        <span className="truncate">{node.title}</span>
+        <span className="min-w-0 break-words">{section.title}</span>
       </button>
+      {expanded && <SectionContent {...props} />}
+    </div>
+  )
+}
+
+/**
+ * A lesson of the course: its name leads to its page; the number of its steps
+ * unfolds the materials, each a link to its own step.
+ */
+function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; addressOf: AddressOf }) {
+  const [expanded, setExpanded] = useState(false)
+  const t = useT()
+  const id = useId()
+  const Chevron = expanded ? ChevronDown : ChevronRight
+
+  if (!hasMaterials(section)) {
+    return (
+      <div className="px-3 py-3">
+        <p className="break-words font-semibold text-ink">{section.title}</p>
+        <p className="text-sm text-ink-muted">{t('portal.lesson.empty')}</p>
+      </div>
+    )
+  }
+  return (
+    <div className="py-1.5">
+      <div className="flex flex-wrap items-start gap-x-3 px-3">
+        <Link
+          id={`${id}-name`}
+          to={addressOf(section.id)}
+          className="min-w-0 basis-full break-words py-1 font-semibold text-navy hover:underline sm:flex-1"
+        >
+          {section.title}
+        </Link>
+        {/* Its name for a screen reader: the lesson, then what is written on it. */}
+        <button
+          type="button"
+          id={`${id}-steps`}
+          aria-labelledby={`${id}-name ${id}-steps`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+          className="btn-ghost btn-sm shrink-0 whitespace-nowrap"
+        >
+          {t('portal.lesson.steps', { count: lessonOf(section).steps.length })}
+          <Chevron size={16} aria-hidden />
+        </button>
+      </div>
       {expanded && (
-        <div className="pl-4 border-l border-canvas-dark/40 ml-3">
-          {node.documents.map((doc) => (
-            <DocumentRow key={doc.id} item={doc} onSelect={onSelect} />
-          ))}
-          {node.children.map((child) => (
-            <TreeNode key={child.id} node={child} onSelect={onSelect} />
-          ))}
-        </div>
+        <SectionContent section={section} lessonId={section.id} addressOf={addressOf} />
       )}
     </div>
   )
 }
 
-// Curated course material tree (Phase 6 / T4b, c2). The whole subtree arrives
-// in one call (probe B), so expand/collapse is purely client-side — no per-node
-// fetch (ratify Q3). Leaf documents are clickable → open the material panel.
+// The course page's list (Phase 6 / T4b, c2; the lesson page, Г-92): the
+// materials outside the sections, then the lessons. The whole subtree arrives
+// in one call (probe B), so unfolding is purely client-side — no per-node fetch
+// (ratify Q3). A material opens on the lesson page and nowhere else.
 export function PortalMaterialTree({
   root,
-  onSelect,
+  addressOf,
 }: {
   root: PortalMaterialTreeNode
-  onSelect: (item: PortalMaterialItem) => void
+  addressOf: AddressOf
 }) {
   const t = useT()
   const empty = root.documents.length === 0 && root.children.length === 0
@@ -110,11 +169,13 @@ export function PortalMaterialTree({
   return (
     <div>
       {root.documents.map((doc) => (
-        <DocumentRow key={doc.id} item={doc} onSelect={onSelect} />
+        <DocumentRow key={doc.id} item={doc} to={addressOf(root.id, doc.id)} />
       ))}
-      {root.children.map((child) => (
-        <TreeNode key={child.id} node={child} onSelect={onSelect} />
-      ))}
+      <div className="divide-y divide-canvas-dark">
+        {root.children.map((child) => (
+          <LessonRow key={child.id} section={child} addressOf={addressOf} />
+        ))}
+      </div>
     </div>
   )
 }

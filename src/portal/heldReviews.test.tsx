@@ -88,7 +88,6 @@ describe('the words of a held review', () => {
 
 describe('in the tree', () => {
   const overlay = (presentation: PortalPresentation) => ({
-    submission_status: 'pending' as const,
     presentation,
     last: null,
     best: null,

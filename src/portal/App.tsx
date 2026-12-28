@@ -5,6 +5,7 @@ import { PortalResetPasswordPage } from './pages/PortalResetPasswordPage'
 import { PortalConfirmEmailPage } from './pages/PortalConfirmEmailPage'
 import { PortalHomePage } from './pages/PortalHomePage'
 import { PortalCoursePage } from './pages/PortalCoursePage'
+import { PortalLessonPage } from './pages/PortalLessonPage'
 import { PortalBillingPage } from './pages/PortalBillingPage'
 import { PortalEmailLoginPage } from './pages/PortalEmailLoginPage'
 import { PortalJoinPage } from './pages/PortalJoinPage'
@@ -77,6 +78,14 @@ export function PortalApp() {
           element={
             <PortalProtectedRoute>
               <PortalCoursePage />
+            </PortalProtectedRoute>
+          }
+        />
+        <Route
+          path="/:tenantId/courses/:rootId/lessons/:nodeId/:materialId?"
+          element={
+            <PortalProtectedRoute>
+              <PortalLessonPage />
             </PortalProtectedRoute>
           }
         />

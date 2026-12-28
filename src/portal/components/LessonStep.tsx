@@ -1,0 +1,178 @@
+import { useEffect, useRef, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import { clsx } from 'clsx'
+import { portalApi, PortalApiError } from '../api/portalClient'
+import type { PortalMaterialItem, PortalMediaResponse } from '../types'
+import { PURPOSE_KEY, purposeOf } from '../purpose'
+import { PortalMaterialView } from './PortalMaterialView'
+import { PortalSubmitForm } from './PortalSubmitForm'
+import { PortalSubmissionsList } from './PortalSubmissionsList'
+import { PortalTestForm } from './PortalTestForm'
+import { ProjectBaseSection } from './ProjectBaseSection'
+import { useT } from '../../i18n/LanguageContext'
+import type { MessageKey } from '../../i18n/translate'
+
+// One step of a lesson, open: what it is, its name and description, its
+// content and, for a task, the way to answer it and the attempts. The page
+// mounts it anew for every step (a key), so nothing of one step — a form, an
+// answer, a video that plays — reaches the next.
+//
+// The content is asked for when the student opens the step, once, and for no
+// other step: the server is to record this request as "opened". The presigned
+// URL is fresh on each open (300-min TTL); seamless mid-session refresh is
+// DD-6-B. Async states are explicit: loading, and an error said here — never an
+// empty step. 401 is NOT caught: it is centralised in portalClient.
+//
+// A test answered with its answers (``test_form === true``, DD-SP-BD) has no
+// content to ask for: the server answers 404 for it, and the form is the test.
+// A backend that does not send the flag leaves the file form.
+export function LessonStep({
+  item,
+  number,
+  total,
+  explainsSteps = false,
+  courseLanguage = null,
+  onSubmitted,
+}: {
+  item: PortalMaterialItem
+  number: number
+  total: number
+  // The hint for a newcomer: how to go through a lesson.
+  explainsSteps?: boolean
+  // Step Д: the course language, read off the tree ROOT by the page. Passed
+  // rather than fetched — the form needs it to say what "course language"
+  // means, and the tree that carries it is already on screen.
+  courseLanguage?: string | null
+  onSubmitted: () => void
+}) {
+  const hasContent = item.test_form !== true
+  const [media, setMedia] = useState<PortalMediaResponse | null>(null)
+  const [error, setError] = useState<MessageKey | null>(null)
+  const t = useT()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  // c3b: a successful submit (the form calls onSubmitted only on success, never
+  // on a duplicate — corrective 1) bumps this so the attempts list re-fetches
+  // the new row alongside the tree overlay (Q7).
+  const [attemptsReload, setAttemptsReload] = useState(0)
+  // Step Д: which attempts the list currently shows. Held here because the
+  // form (above) and the list (below) are siblings — the notice one of them
+  // prints retires when the other adopts the attempt.
+  const [listedIds, setListedIds] = useState<string[]>([])
+
+  const handleSubmitted = () => {
+    setAttemptsReload((n) => n + 1)
+    onSubmitted()
+  }
+
+  // A step opened is read from its beginning. ``instant``: the smooth scrolling
+  // of the stylesheet would carry the reader through the page they have left.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    titleRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  useEffect(() => {
+    if (!hasContent) return
+    let active = true
+    setMedia(null)
+    setError(null)
+    portalApi
+      .material(item.id)
+      .then((m) => {
+        if (active) setMedia(m)
+      })
+      .catch((err) => {
+        if (!active) return
+        if (err instanceof PortalApiError && err.status === 401) return // centralised
+        setError(
+          err instanceof PortalApiError && err.status === 404
+            ? 'portal.material.unavailable'
+            : 'portal.material.loadFailed',
+        )
+      })
+    return () => {
+      active = false
+    }
+  }, [item.id, hasContent])
+
+  return (
+    <article
+      className={clsx(
+        item.kind === 'task' && 'rounded-2xl border border-canvas-dark bg-white p-5 sm:p-7',
+      )}
+    >
+      <p className="text-[0.9375rem] text-ink-muted">
+        {t('portal.lesson.position', {
+          n: number,
+          total,
+          purpose: t(PURPOSE_KEY[purposeOf(item)]),
+        })}
+      </p>
+      <h2
+        ref={titleRef}
+        tabIndex={-1}
+        className="mt-1 break-words font-display text-[1.75rem] leading-tight text-ink focus:outline-none"
+      >
+        {item.label}
+      </h2>
+      {item.description?.trim() && (
+        <p
+          data-testid="material-description"
+          className="mt-2 whitespace-pre-line break-words text-ink-light"
+        >
+          {item.description}
+        </p>
+      )}
+      {explainsSteps && (
+        <p className="mt-4 rounded-xl bg-navy-pale p-4 text-ink">{t('portal.lesson.hint')}</p>
+      )}
+
+      {hasContent && (
+        <div className="mt-5">
+          {media === null && !error && (
+            <div className="flex items-center justify-center gap-2 text-ink-muted py-12">
+              <Loader2 size={18} className="animate-spin" />
+              {t('portal.common.loading')}
+            </div>
+          )}
+          {error && (
+            <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm">{t(error)}</div>
+          )}
+          {media && <PortalMaterialView media={media} item={item} />}
+        </div>
+      )}
+
+      {item.kind === 'task' && (
+        <div
+          className={clsx('mt-6 space-y-8', hasContent && 'border-t border-canvas-dark pt-5')}
+        >
+          {item.task_type === 'project' && item.base && (
+            <ProjectBaseSection taskId={item.id} base={item.base} />
+          )}
+          {item.test_form === true ? (
+            <PortalTestForm
+              taskId={item.id}
+              courseLanguage={courseLanguage}
+              listedIds={listedIds}
+              onSubmitted={handleSubmitted}
+            />
+          ) : (
+            <PortalSubmitForm
+              taskId={item.id}
+              taskType={item.task_type}
+              courseLanguage={courseLanguage}
+              base={item.base}
+              listedIds={listedIds}
+              onSubmitted={handleSubmitted}
+            />
+          )}
+          <PortalSubmissionsList
+            taskId={item.id}
+            reloadKey={attemptsReload}
+            onLoaded={setListedIds}
+          />
+        </div>
+      )}
+    </article>
+  )
+}

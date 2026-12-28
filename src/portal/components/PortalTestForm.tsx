@@ -22,8 +22,8 @@ function unansweredWarning(t: Translate, numbers: string[]): string {
   return t('portal.test.unanswered', { count: numbers.length, list: numbers.join(', ') })
 }
 
-// A test answered with its answers (mentor-rebuild task 07). Stands in the
-// panel instead of the file form, and only when the tree says so
+// A test answered with its answers (mentor-rebuild task 07). Stands in
+// place of the content and of the file form, and only when the tree says so
 // (``test_form === true``, DD-SP-BD).
 //
 // The questions and options are the server's own, as the test prints them —

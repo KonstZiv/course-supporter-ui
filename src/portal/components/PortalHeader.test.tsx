@@ -90,6 +90,7 @@ describe('PortalHeader', () => {
   it.each([
     ['home', `/${T}/home`, 'Мої курси'],
     ['course', `/${T}/courses/${COURSE}`, 'Мої курси'],
+    ['lesson', `/${T}/courses/${COURSE}/lessons/${COURSE}`, 'Мої курси'],
     ['units', `/${T}/billing`, 'Юніти'],
   ])('on the %s page: the name, three items, "Вийти"; the current item marked', async (_, path, current) => {
     renderAt(path)

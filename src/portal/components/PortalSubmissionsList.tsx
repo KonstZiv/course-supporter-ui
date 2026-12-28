@@ -55,8 +55,8 @@ function formatDate(language: Language, iso: string): string {
   return d.toLocaleString(localeOf(language), { dateStyle: 'short', timeStyle: 'short' })
 }
 
-// "My attempts" for one task (Phase 6 / T4b, c3b; Q1 — a section in the task
-// panel, below the submit form). Lists the student's own attempts (newest-first
+// "My attempts" for one task (Phase 6 / T4b, c3b; Q1 — a section of the task's
+// step, below the submit form). Lists the student's own attempts (newest-first
 // from the backend); a row expands inline to the review detail. Async states
 // are explicit; 401 is centralised in portalClient. ``reloadKey`` bumps on a
 // successful submit (Q7) so a new attempt appears; a manual refresh button
@@ -141,7 +141,7 @@ export function PortalSubmissionsList({
                 <button
                   onClick={() => setOpenId(open ? null : it.id)}
                   aria-expanded={open}
-                  className="w-full flex items-center gap-3 px-3 py-2 text-left"
+                  className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left"
                 >
                   {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                   <AttemptChip

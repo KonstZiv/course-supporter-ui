@@ -83,6 +83,30 @@ function cyrillicOnPage(): string[] {
     .filter((text) => CYRILLIC.test(text))
 }
 
+const DOCUMENT = {
+  kind: 'material' as const,
+  order: 0,
+  task_type: null as string | null,
+  base: null,
+  overlay: null,
+}
+
+const PART_ONE = {
+  id: 'n1',
+  title: 'Part one',
+  order: 0,
+  default_language: null,
+  documents: [
+    { ...DOCUMENT, id: 't1', kind: 'task' as const, label: 'Task one', source_type: 'text', task_type: 'task' },
+    { ...DOCUMENT, id: 'm1', label: 'Video one', source_type: 'video' },
+    { ...DOCUMENT, id: 't2', kind: 'task' as const, label: 'Test one', source_type: 'text', task_type: 'test' },
+    { ...DOCUMENT, id: 't3', kind: 'task' as const, label: 'Project one', source_type: 'text', task_type: 'project' },
+    { ...DOCUMENT, id: 'm2', label: 'Slides one', source_type: 'presentation' },
+    { ...DOCUMENT, id: 'm3', label: 'Page one', source_type: 'web' },
+  ],
+  children: [],
+}
+
 const TREE = {
   id: 'r',
   title: 'Demo course',
@@ -90,25 +114,8 @@ const TREE = {
   default_language: 'eng',
   documents: [],
   children: [
-    {
-      id: 'n1',
-      title: 'Part one',
-      order: 0,
-      default_language: null,
-      documents: [
-        {
-          id: 't1',
-          kind: 'task' as const,
-          label: 'Task one',
-          source_type: 'text',
-          order: 0,
-          task_type: 'task',
-          base: null,
-          overlay: null,
-        },
-      ],
-      children: [],
-    },
+    PART_ONE,
+    { id: 'n2', title: 'Part two', order: 1, default_language: null, documents: [], children: [] },
   ],
 }
 
@@ -116,6 +123,7 @@ const POLICY_ENTRY = { max_bytes: 10 * 1024 * 1024, accept: ['.py', '.zip'], arc
 
 beforeEach(() => {
   localStorage.clear()
+  window.scrollTo = vi.fn() as typeof window.scrollTo
   usePortalSession.getState().clear()
   usePortalLanguage.setState({ language: 'en', picked: false, syncedToken: null })
   resetPortalLanguages()
@@ -309,13 +317,31 @@ describe('the portal in English shows no Cyrillic', () => {
     await expectNoCyrillic()
   })
 
-  it('a course page with the assignment window open', async () => {
+  it('a course page with the materials of a lesson open', async () => {
     signIn()
     renderAt(`/${T}/courses/r`)
-    fireEvent.click(await screen.findByText('Task one'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Part one 6 steps' }))
+    expect(screen.getByRole('link', { name: /Task one/ })).toBeInTheDocument()
+    expect(screen.getByText('This lesson is still being prepared.')).toBeInTheDocument()
+    await expectNoCyrillic()
+  })
+
+  it('a lesson page on an assignment', async () => {
+    signIn()
+    renderAt(`/${T}/courses/r/lessons/n1/t1`)
     await screen.findByRole('heading', { name: 'Submit your solution' })
     await screen.findByRole('option', { name: 'Deutsch' })
     await screen.findByText(/Reviewing this assignment costs about/)
+    expect(screen.getByText('Step 1 of 6. Homework')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Demo course, all lessons' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Next: video lesson' })).toBeInTheDocument()
+    await expectNoCyrillic()
+  })
+
+  it('the first step of a course, with the hint for a newcomer', async () => {
+    signIn()
+    renderAt(`/${T}/courses/r/lessons/n1`)
+    await screen.findByText(/^Go through the steps in order:/)
     await expectNoCyrillic()
   })
 
