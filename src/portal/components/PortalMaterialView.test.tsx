@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { PortalMaterialView, extOf } from './PortalMaterialView'
 import type {
@@ -33,7 +33,12 @@ describe('PortalMaterialView render matrix', () => {
       'presentation',
     )
     expect(container.querySelector('img')).toHaveAttribute('src', 'a.webp')
-    expect(screen.getByText('Далі')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }))
+    expect(container.querySelector('img')).toHaveAttribute('src', 'b.webp')
+    expect(screen.getByRole('button', { name: 'Далі' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Назад' })).toBeEnabled()
+    // The words stand on the lesson's own buttons, right below the slides.
+    expect(screen.queryByText('Далі')).toBeNull()
   })
 
   it('slides (empty, pre-T3) → placeholder, not an error', () => {
@@ -130,6 +135,24 @@ describe('PortalMaterialView render matrix', () => {
     expect(
       screen.getByText('Неможливо відобразити цей матеріал.'),
     ).toBeInTheDocument()
+  })
+})
+
+describe('a Markdown material wider than its column', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('a long line of code and a table scroll inside their own box', async () => {
+    const text = '```\nprint("' + 'x'.repeat(300) + '")\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n'
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(text)))
+    const { container } = view(
+      { kind: 'file', url: 'https://s3/notes.md', slide_urls: null },
+      'text',
+    )
+    const table = await screen.findByRole('table')
+    expect(table.parentElement).toHaveClass('overflow-x-auto')
+    expect(container.querySelector('pre')!.closest('.break-words')!.className).toContain(
+      '[&_pre]:overflow-x-auto',
+    )
   })
 })
 

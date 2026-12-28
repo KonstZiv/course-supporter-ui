@@ -3,40 +3,31 @@ import { describe, expect, it } from 'vitest'
 import { SubmissionBadge } from './SubmissionBadge'
 import type { PortalPresentation, PortalSubmissionOverlay } from '../types'
 
-// The tree badge now reads the server's answer about the latest attempt; these
-// tests keep driving by the coarse bucket, so this is what the server would say
-// alongside it.
-const FOR_BUCKET: Record<string, PortalPresentation | null> = {
-  none: null,
-  pending: { state: 'in_progress', reason_code: null },
-  reviewed: { state: 'reviewed', reason_code: null },
-  error: { state: 'not_opened', reason_code: 'processing_failed' },
-}
+// The server's answer about the latest attempt; no attempts — no answer.
+const IN_PROGRESS: PortalPresentation = { state: 'in_progress', reason_code: null }
+const REVIEWED: PortalPresentation = { state: 'reviewed', reason_code: null }
+const FAILED: PortalPresentation = { state: 'not_opened', reason_code: 'processing_failed' }
 
 const overlay = (o: Partial<PortalSubmissionOverlay>): PortalSubmissionOverlay => ({
-  submission_status: o.submission_status ?? 'none',
-  presentation:
-    o.presentation !== undefined
-      ? o.presentation
-      : (FOR_BUCKET[o.submission_status ?? 'none'] ?? null),
+  presentation: null,
   last: null,
   best: null,
   ...o,
 })
 
 describe('SubmissionBadge', () => {
-  it('none → «Не здано»', () => {
-    render(<SubmissionBadge overlay={overlay({ submission_status: 'none' })} />)
+  it('no attempts → «Не здано»', () => {
+    render(<SubmissionBadge overlay={overlay({ presentation: null })} />)
     expect(screen.getByText('Не здано')).toBeInTheDocument()
   })
 
   it('pending with no earned result → «На перевірці» alone', () => {
-    render(<SubmissionBadge overlay={overlay({ submission_status: 'pending' })} />)
+    render(<SubmissionBadge overlay={overlay({ presentation: IN_PROGRESS })} />)
     expect(screen.getByText('На перевірці')).toBeInTheDocument()
   })
 
   it('error with no earned result → the state, not «Помилка»', () => {
-    render(<SubmissionBadge overlay={overlay({ submission_status: 'error' })} />)
+    render(<SubmissionBadge overlay={overlay({ presentation: FAILED })} />)
     expect(screen.getByText('Не відкрито')).toBeInTheDocument()
   })
 
@@ -51,7 +42,7 @@ describe('SubmissionBadge', () => {
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'error',
+          presentation: FAILED,
           best: { score: 90, verdict: { passed: true, correctness: 'correct' } },
         })}
       />,
@@ -65,7 +56,7 @@ describe('SubmissionBadge', () => {
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'pending',
+          presentation: IN_PROGRESS,
           best: { score: 77, verdict: { passed: true, correctness: 'correct' } },
         })}
       />,
@@ -79,7 +70,7 @@ describe('SubmissionBadge', () => {
     const { container } = render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'error',
+          presentation: FAILED,
           best: { score: 90, verdict: { passed: true, correctness: 'correct' } },
         })}
       />,
@@ -95,7 +86,7 @@ describe('SubmissionBadge', () => {
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'error',
+          presentation: FAILED,
           best: { score: null, verdict: null },
         })}
       />,
@@ -107,7 +98,7 @@ describe('SubmissionBadge', () => {
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'reviewed',
+          presentation: REVIEWED,
           best: { score: 85, verdict: { passed: true, correctness: 'correct' } },
         })}
       />,
@@ -119,7 +110,7 @@ describe('SubmissionBadge', () => {
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'reviewed',
+          presentation: REVIEWED,
           best: { score: 40, verdict: { passed: false, correctness: 'incorrect' } },
         })}
       />,
@@ -130,7 +121,7 @@ describe('SubmissionBadge', () => {
   })
 
   it('reviewed without a usable score → «Перевірено»', () => {
-    render(<SubmissionBadge overlay={overlay({ submission_status: 'reviewed' })} />)
+    render(<SubmissionBadge overlay={overlay({ presentation: REVIEWED })} />)
     expect(screen.getByText('Перевірено')).toBeInTheDocument()
   })
 })
@@ -149,7 +140,6 @@ describe('SubmissionBadge — the four ways an attempt is not a result (task 03)
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'error',
           presentation: { state: state as never, reason_code: null },
         })}
       />,
@@ -159,26 +149,10 @@ describe('SubmissionBadge — the four ways an attempt is not a result (task 03)
     expect(screen.queryByText('Помилка')).not.toBeInTheDocument()
   })
 
-  it('reads the server, not the old bucket', () => {
-    // The bucket still says "error" — it is the wire field this task did not
-    // touch. What the student reads comes from the presentation.
-    render(
-      <SubmissionBadge
-        overlay={overlay({
-          submission_status: 'error',
-          presentation: { state: 'not_an_attempt', reason_code: 'mismatch' },
-        })}
-      />,
-    )
-
-    expect(screen.getByText('Не схоже на спробу')).toBeInTheDocument()
-  })
-
   it('an earned score still rides along with the state', () => {
     render(
       <SubmissionBadge
         overlay={overlay({
-          submission_status: 'error',
           presentation: { state: 'not_an_attempt', reason_code: 'mismatch' },
           best: { score: 90, verdict: { passed: true, correctness: 'correct' } },
         })}

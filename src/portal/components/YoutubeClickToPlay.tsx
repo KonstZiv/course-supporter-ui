@@ -9,7 +9,7 @@ import { Play } from 'lucide-react'
 // with autoplay, so one click is enough. The parent passes key={embedUrl}, so
 // a different video starts unloaded again.
 
-const FRAME = 'w-full h-full rounded-lg border border-canvas-dark/40'
+const FRAME = 'w-full h-full rounded-2xl border border-canvas-dark bg-white'
 
 function withAutoplay(embedUrl: string): string {
   const url = new URL(embedUrl)

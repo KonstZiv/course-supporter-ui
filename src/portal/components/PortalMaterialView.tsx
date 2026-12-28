@@ -12,7 +12,7 @@ import { useT } from '../../i18n/LanguageContext'
 // The render is a TOTAL function of (kind × source_type) (corrective 1): every
 // branch yields something, and a guaranteed "Відкрити / Завантажити" affordance
 // backs the inline render so a failed <video>/<iframe>/<img> is never an empty
-// panel (corrective 2). ``item.source_type`` comes from the tree item because
+// step (corrective 2). ``item.source_type`` comes from the tree item because
 // the media descriptor is source_type-blind (probe B) — it carries only
 // ``kind`` + ``url`` / ``slide_urls``.
 //
@@ -94,7 +94,7 @@ function MarkdownMaterial({ url }: { url: string }) {
   }
   return (
     <div>
-      <MarkdownContent markdown={state.text} />
+      <MarkdownContent markdown={state.text} size="page" />
       <OpenLink url={url} />
     </div>
   )
@@ -162,7 +162,7 @@ export function PortalMaterialView({
           <video
             controls
             src={url}
-            className="w-full rounded-lg border border-canvas-dark/40 bg-ink"
+            className="w-full rounded-2xl bg-ink"
           />
           <OpenLink url={url} />
         </div>

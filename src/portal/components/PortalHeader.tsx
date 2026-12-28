@@ -51,9 +51,12 @@ const ITEM =
  */
 export function PortalHeader({
   current,
+  wide = false,
   paidBy: paidByOverride,
 }: {
   current: PortalSection
+  /** Lined up with the lesson page, which is wider than the others. */
+  wide?: boolean
   paidBy?: PortalBillingOutlook['paid_by'] | null
 }) {
   const { tenantId } = useParams()
@@ -83,7 +86,12 @@ export function PortalHeader({
 
   return (
     <header className="border-b border-canvas-dark/50 bg-white">
-      <div className="max-w-4xl mx-auto px-6 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div
+        className={clsx(
+          'mx-auto px-6 py-3 flex flex-wrap items-center gap-x-6 gap-y-2',
+          wide ? 'max-w-7xl lg:px-10' : 'max-w-4xl',
+        )}
+      >
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-navy flex items-center justify-center">
             <BookOpen size={18} className="text-amber-light" aria-hidden />

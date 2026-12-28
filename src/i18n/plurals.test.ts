@@ -170,3 +170,15 @@ describe('package validity plural forms', () => {
     expect(translate('en', 'shared.packages.validity', { months })).toBe(text)
   })
 })
+
+describe('the steps of a lesson', () => {
+  it.each([
+    [1, '1 крок', '1 step'],
+    [3, '3 кроки', '3 steps'],
+    [14, '14 кроків', '14 steps'],
+    [21, '21 крок', '21 steps'],
+  ])('%i', (count, uk, en) => {
+    expect(translate('uk', 'portal.lesson.steps', { count })).toBe(uk)
+    expect(translate('en', 'portal.lesson.steps', { count })).toBe(en)
+  })
+})

@@ -29,12 +29,13 @@ export function SubmissionBadge({ overlay }: { overlay: PortalSubmissionOverlay 
   const base = 'text-xs px-2 py-0.5 rounded-full whitespace-nowrap'
   const result = bestResult(t, overlay)
 
-  if (overlay.submission_status === 'none') {
+  const { presentation } = overlay
+  // The server has something to say about the latest attempt whenever there is one.
+  if (presentation === null) {
     return <span className={`${base} bg-canvas-dark text-ink-muted`}>{t('portal.badge.notSubmitted')}</span>
   }
-  const presentation = overlay.presentation
-  const state = presentation?.state
-  if (presentation && state !== undefined && !isReviewed(state)) {
+  const { state } = presentation
+  if (!isReviewed(state)) {
     // The latest attempt has not reached a graded result. WHICH of the four
     // ways it did not is the server's answer now (mentor-rebuild task 03); the
     // tree used to collapse them into "Помилка", so a student whose work simply

@@ -78,7 +78,7 @@ export interface PortalLanguagesResponse {
 // Mirror the backend Portal* schemas verbatim. ``source_type`` crosses the
 // wire as a free ``str``; we narrow to the documented union for the render
 // matrix, but the material render is a TOTAL function with a default branch
-// (corrective 1) so an unexpected value never yields an empty panel.
+// (corrective 1) so an unexpected value never yields an empty step.
 
 export interface PortalCourseListItem {
   id: string
@@ -94,13 +94,6 @@ export interface PortalAttemptResult {
   score: number | null
   verdict: PortalVerdict | null
 }
-
-// Coarse overlay bucket (T4a + DD-6-D de-collapse): the tree badge value. NOT
-// the per-attempt raw lifecycle status (that crosses the wire as a free string
-// on the read-path list/detail — 9 milestones, bucketed FE-side by
-// ``statusBucket``). ``error`` = a terminal error (rejected/mismatch/failed),
-// distinct from a reviewed-but-not-passed verdict.
-export type PortalSubmissionStatus = 'none' | 'pending' | 'reviewed' | 'error'
 
 // What to SAY about an attempt (mentor-rebuild task 03). The server's single
 // answer, carried identically by the tree, the attempts list and the detail —
@@ -126,10 +119,8 @@ export interface PortalPresentation {
 }
 
 export interface PortalSubmissionOverlay {
-  submission_status: PortalSubmissionStatus
   // The same answer the attempts list carries for the LATEST attempt. Null when
-  // there are no attempts. Beside ``submission_status``, never instead of it —
-  // the old bucket stays on the wire until DD-SP-AS retires it.
+  // there are no attempts, and only then.
   presentation: PortalPresentation | null
   last: PortalAttemptResult | null
   best: PortalAttemptResult | null

@@ -106,7 +106,7 @@ export function PortalSubmitForm({
   const costGated = cost.kind === 'line' && cost.gated
 
   // The list is a server-side constant, so one fetch per SPA session (the
-  // singleton) covers every task panel the student opens.
+  // singleton) covers every task the student opens.
   useEffect(() => {
     let active = true
     getPortalLanguages()

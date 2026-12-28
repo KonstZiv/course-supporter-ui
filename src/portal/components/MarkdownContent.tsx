@@ -59,6 +59,16 @@ const components: Components = {
     const { node: _node, ...rest } = props
     return <a {...rest} target="_blank" rel="noopener noreferrer" />
   },
+  // A wide table scrolls inside its own box, as a long line of code does (the
+  // ``pre`` below): neither may push the page sideways on a phone.
+  table(props) {
+    const { node: _node, ...rest } = props
+    return (
+      <div className="overflow-x-auto">
+        <table {...rest} />
+      </div>
+    )
+  },
   code(props) {
     const { node: _node, className, children, ...rest } = props
     if (typeof className === 'string' && /\blanguage-mermaid\b/.test(className)) {
@@ -74,17 +84,32 @@ const components: Components = {
 
 // Style wrapper moved verbatim from PortalReviewDetail (review look unchanged),
 // extended minimally for GFM tables (canvas-dark borders + padding, mirroring
-// adjacent borders) and images (never overflow the panel).
-export function MarkdownContent({ markdown }: { markdown: string }) {
+// adjacent borders) and for what is wider than its column: images, long lines
+// of code, long words. ``note`` is the size of a review or a reply among other
+// things; ``page`` — of a material, which is what its page is there to show.
+const SIZE = {
+  note: 'text-sm space-y-2 [&_h1]:text-lg [&_h2]:text-base',
+  page:
+    'text-body space-y-3 [&_h1]:text-2xl [&_h2]:pt-2 [&_h2]:text-xl [&_h3]:font-display [&_h3]:text-lg ' +
+    '[&_pre]:rounded-lg [&_pre]:bg-canvas-dark [&_pre]:p-3 [&_pre]:text-sm [&_pre_code]:p-0',
+}
+
+export function MarkdownContent({
+  markdown,
+  size = 'note',
+}: {
+  markdown: string
+  size?: keyof typeof SIZE
+}) {
   return (
     <div
-      className="text-sm text-ink space-y-2 [&_h1]:font-display [&_h1]:text-lg
-                 [&_h2]:font-display [&_h2]:text-base [&_ul]:list-disc [&_ul]:pl-5
+      className={`${SIZE[size]} break-words text-ink [&_h1]:font-display
+                 [&_h2]:font-display [&_ul]:list-disc [&_ul]:pl-5
                  [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:bg-canvas-dark
-                 [&_code]:px-1 [&_code]:rounded [&_a]:text-navy [&_a]:underline
+                 [&_code]:px-1 [&_code]:rounded [&_pre]:overflow-x-auto [&_a]:text-navy [&_a]:underline
                  [&_table]:border-collapse [&_th]:border [&_th]:border-canvas-dark
                  [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-canvas-dark
-                 [&_td]:px-2 [&_td]:py-1 [&_img]:max-w-full [&_img]:h-auto"
+                 [&_td]:px-2 [&_td]:py-1 [&_img]:max-w-full [&_img]:h-auto`}
     >
       <Markdown remarkPlugins={[remarkGfm]} components={components}>
         {markdown}
