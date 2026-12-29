@@ -8,6 +8,7 @@ import type {
   PortalSubmissionListItem,
 } from '../types'
 import type { TaskView } from '../stores/place'
+import { isUnderReview } from '../presentationPhrases'
 import { PURPOSE_KEY, purposeOf, takesWork } from '../purpose'
 import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
@@ -87,10 +88,13 @@ export function LessonStep({
   const [attemptsReload, setAttemptsReload] = useState(0)
   // Step Д: which attempts the list currently shows. Held here because the
   // form (above) and the list (below) are siblings — the notice one of them
-  // prints retires when the other adopts the attempt.
-  const [listedIds, setListedIds] = useState<string[]>([])
+  // prints retires when the other adopts the attempt (a file) or has news of it
+  // (the answers of a test).
+  const [listed, setListed] = useState<{ all: string[]; settled: string[] }>()
   const handleListed = useCallback((attempts: PortalSubmissionListItem[] | null) => {
-    if (attempts !== null) setListedIds(attempts.map(({ id }) => id))
+    if (attempts === null) return
+    const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
+    setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
   }, [])
 
   const handleSubmitted = () => {
@@ -225,7 +229,7 @@ export function LessonStep({
             <PortalTestForm
               taskId={item.id}
               courseLanguage={courseLanguage}
-              listedIds={listedIds}
+              settledIds={listed?.settled}
               onSubmitted={handleSubmitted}
             />
           ) : (
@@ -233,7 +237,7 @@ export function LessonStep({
               taskId={item.id}
               taskType={item.task_type}
               courseLanguage={courseLanguage}
-              listedIds={listedIds}
+              settledIds={listed?.all}
               onSubmitted={handleSubmitted}
             />
           )}

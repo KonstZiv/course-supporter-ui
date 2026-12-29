@@ -92,7 +92,7 @@ const me = (over: Partial<PortalMe> = {}): PortalMe => ({
 function renderForm(
   base: PortalTaskBase | null = null,
   taskType: string | null = 'task',
-  listedIds: string[] = [],
+  settledIds: string[] = [],
   courseLanguage: string | null = 'ukr',
 ) {
   const onSubmitted = vi.fn()
@@ -102,7 +102,7 @@ function renderForm(
       taskType={taskType}
       courseLanguage={courseLanguage}
       base={base}
-      listedIds={listedIds}
+      settledIds={settledIds}
       onSubmitted={onSubmitted}
     />,
   )
@@ -113,7 +113,7 @@ function renderForm(
         taskType={taskType}
         courseLanguage={courseLanguage}
         base={base}
-        listedIds={ids}
+        settledIds={ids}
         onSubmitted={onSubmitted}
       />,
     )
@@ -160,7 +160,7 @@ describe('PortalSubmitForm', () => {
     fireEvent.click(submitBtn())
     await waitFor(() => {
       expect(
-        screen.getByText('Цей файл уже подано раніше — нову спробу не створено.'),
+        screen.getByText('Цю роботу ви вже здавали, тож нової спроби ми не створювали.'),
       ).toBeInTheDocument()
     })
     expect(onSubmitted).not.toHaveBeenCalled()
@@ -747,7 +747,7 @@ describe('PortalSubmitForm — після подачі (крок Д)', () => {
     fireEvent.click(submitBtn())
     await waitFor(() => {
       expect(
-        screen.getByText('Цей файл уже подано раніше — нову спробу не створено.'),
+        screen.getByText('Цю роботу ви вже здавали, тож нової спроби ми не створювали.'),
       ).toBeInTheDocument()
     })
     // Re-sending the same bytes can only produce the same answer.

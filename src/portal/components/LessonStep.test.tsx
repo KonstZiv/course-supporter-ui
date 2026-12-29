@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { LessonStep } from './LessonStep'
 import { portalApi, PortalApiError } from '../api/portalClient'
-import type { PortalMaterialItem } from '../types'
+import type { PortalMaterialItem, PortalPresentationState } from '../types'
 
 vi.mock('../api/portalClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/portalClient')>()
@@ -26,6 +26,7 @@ vi.mock('../api/portalClient', async (importOriginal) => {
       submissions: vi.fn(),
       base: vi.fn(),
       testStructure: vi.fn(),
+      submitTest: vi.fn(),
     },
   }
 })
@@ -93,9 +94,9 @@ describe('LessonStep (c3a submit wiring)', () => {
     const onSubmitted = vi.fn()
     render(<LessonStep item={TASK} number={1} total={1} onSubmitted={onSubmitted} />)
     await waitFor(() =>
-      expect(screen.getByLabelText('Файл рішення')).toBeInTheDocument(),
+      expect(screen.getByLabelText('Вибрати файли')).toBeInTheDocument(),
     )
-    fireEvent.change(screen.getByLabelText('Файл рішення'), {
+    fireEvent.change(screen.getByLabelText('Вибрати файли'), {
       target: { files: [new File(['print()'], 'a.py')] },
     })
     fireEvent.click(screen.getByRole('button', { name: /надіслати/i }))
@@ -125,7 +126,7 @@ describe('LessonStep (c3a submit wiring)', () => {
     })
     render(<LessonStep item={TASK} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() => expect(mockedSubmissions).toHaveBeenCalledTimes(1)) // initial
-    fireEvent.change(screen.getByLabelText('Файл рішення'), {
+    fireEvent.change(screen.getByLabelText('Вибрати файли'), {
       target: { files: [new File(['print()'], 'a.py')] },
     })
     fireEvent.click(screen.getByRole('button', { name: /надіслати/i }))
@@ -221,12 +222,12 @@ describe('LessonStep — project base affordance + purpose (KD18 P5)', () => {
     expect(screen.getByText(/не вдалося обробити/i)).toBeInTheDocument()
   })
 
-  it('download 404 → surfaces the distinct body.detail', async () => {
-    mockedBase.mockRejectedValue(
-      new PortalApiError(404, 'x', {
-        detail: 'No base is available for this task yet.',
-      }),
-    )
+  it.each([
+    ['no base yet', new PortalApiError(404, 'x', { detail: 'No base is available for this task yet.' })],
+    ['the server fails', new PortalApiError(500, 'x', { detail: 'Internal Server Error' })],
+    ['the network fails', new TypeError('Failed to fetch')],
+  ])('download, %s → our own words, never the server\'s', async (_, error) => {
+    mockedBase.mockRejectedValue(error)
     render(
       <LessonStep
         item={projectTask({ version: 1, snapshot_hash: 'h1', state: 'ready' })}
@@ -235,13 +236,9 @@ describe('LessonStep — project base affordance + purpose (KD18 P5)', () => {
         onSubmitted={vi.fn()}
       />,
     )
-    const btn = await screen.findByRole('button', { name: DL_BTN })
-    fireEvent.click(btn)
-    await waitFor(() =>
-      expect(
-        screen.getByText('No base is available for this task yet.'),
-      ).toBeInTheDocument(),
-    )
+    fireEvent.click(await screen.findByRole('button', { name: DL_BTN }))
+    expect(await screen.findByText('Не вдалося завантажити базовий проєкт.')).toBeInTheDocument()
+    expect(screen.queryByText(/No base|Internal|Failed/)).toBeNull()
   })
 })
 
@@ -287,6 +284,63 @@ describe('LessonStep — форма тесту лише за test_form (зада
     expect(screen.queryByLabelText('Файл рішення')).not.toBeInTheDocument()
     // The attempts list stays below it, as for a file.
     expect(screen.getByText('Мої спроби')).toBeInTheDocument()
+  })
+
+  it('the word that the answers are sent: in view, while they are checked or until a new tick', async () => {
+    const SENT = 'Відповіді надіслано — очікують перевірки.'
+    const listed = (state: PortalPresentationState) =>
+      mockedSubmissions.mockResolvedValue([
+        {
+          id: 'new',
+          status: 'x',
+          presentation: { state, reason_code: null },
+          score: null,
+          verdict: null,
+          created_at: '2026-12-29T10:00:00Z',
+          original_filename: null,
+          rejection: null,
+          not_opened: [],
+          recovered_encoding: null,
+          attempt_no: null,
+        },
+      ])
+    vi.mocked(portalApi.submitTest).mockResolvedValue({
+      submission_id: 'new',
+      status: 'received',
+      duplicate: false,
+    })
+    const underBar = { top: 744, bottom: 788 } as DOMRect
+    const place = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(underBar)
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const answer = async () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'б) 8' }))
+      fireEvent.click(screen.getByRole('button', { name: /Надіслати відповіді/ }))
+      expect(await screen.findByText(SENT)).toBeInTheDocument()
+      expect(await screen.findByText('На перевірці')).toBeInTheDocument()
+    }
+
+    listed('in_progress')
+    render(
+      <LessonStep
+        item={{ ...TEST_TASK, test_form: true }}
+        number={1}
+        total={1}
+        onSubmitted={vi.fn()}
+      />,
+    )
+    await screen.findByRole('checkbox', { name: 'б) 8' })
+    await answer()
+    expect(screen.getByText(SENT)).toBeInTheDocument()
+    expect(shown.mock.contexts).toContain(screen.getByText(SENT))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'б) 8' }))
+    expect(screen.queryByText(SENT)).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'б) 8' }))
+    await answer()
+    listed('reviewed')
+    fireEvent.click(screen.getByRole('button', { name: 'Оновити список спроб' }))
+    await waitFor(() => expect(screen.queryByText(SENT)).toBeNull())
+    place.mockRestore()
+    shown.mockRestore()
   })
 
   it.each([

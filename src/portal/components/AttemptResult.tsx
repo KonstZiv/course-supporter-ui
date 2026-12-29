@@ -12,18 +12,31 @@ function WhatNext({ rule }: { rule: PortalVerdict['pass_rule'] }) {
   return t('portal.work.threshold', { threshold: rule.threshold })
 }
 
-/** The outcome of a reviewed attempt, in one look: passed or not, and the score. */
-export function ResultBand({ score, verdict }: PortalAttemptResult) {
+/**
+ * The outcome of a reviewed attempt, in one look: passed or not, and the score.
+ * ``alreadyPassed`` — the assignment has, with some attempt: one that has not is
+ * then no call to submit, and pay, again.
+ */
+export function ResultBand({
+  score,
+  verdict,
+  alreadyPassed,
+}: PortalAttemptResult & { alreadyPassed: boolean }) {
   const t = useT()
   const passed = score === null || (verdict?.passed ?? false)
   let title = t('portal.state.label.reviewed')
-  if (score !== null) title = t(passed ? 'portal.work.passed' : 'portal.work.notPassed', { score })
+  let tone = ['bg-forest-pale', 'text-forest']
+  if (score !== null && passed) title = t('portal.work.passed', { score })
+  else if (score !== null) {
+    title = t(alreadyPassed ? 'portal.work.attemptNotPassed' : 'portal.work.notPassed', { score })
+    tone = alreadyPassed ? ['bg-amber-pale', 'text-amber-dark'] : ['bg-coral-pale', 'text-coral']
+  }
   return (
-    <div className={clsx('rounded-2xl p-5', passed ? 'bg-forest-pale' : 'bg-coral-pale')}>
-      <p className={clsx('text-xl font-bold', passed ? 'text-forest' : 'text-coral')}>{title}</p>
+    <div className={clsx('rounded-2xl p-5', tone[0])}>
+      <p className={clsx('text-xl font-bold', tone[1])}>{title}</p>
       {!passed && (
         <p className="mt-1 text-ink">
-          <WhatNext rule={verdict?.pass_rule} />
+          {alreadyPassed ? t('portal.work.passedAlready') : <WhatNext rule={verdict?.pass_rule} />}
         </p>
       )}
     </div>
@@ -35,14 +48,22 @@ export function ResultBand({ score, verdict }: PortalAttemptResult) {
  * review, why. The file and the date say which attempt it is: on a phone the list
  * of them is on another tab.
  */
-export function AttemptResult({ row }: { row: PortalSubmissionListItem }) {
+export function AttemptResult({
+  row,
+  alreadyPassed,
+}: {
+  row: PortalSubmissionListItem
+  alreadyPassed: boolean
+}) {
   const language = useLanguage()
   return (
     <div className="space-y-4">
       <p className="break-words text-sm text-ink-muted">
         {[row.original_filename, attemptDate(language, row.created_at)].filter(Boolean).join(' · ')}
       </p>
-      {isReviewed(row.presentation.state) && <ResultBand score={row.score} verdict={row.verdict} />}
+      {isReviewed(row.presentation.state) && (
+        <ResultBand score={row.score} verdict={row.verdict} alreadyPassed={alreadyPassed} />
+      )}
       <PortalReviewDetail row={row} withScore={false} />
     </div>
   )

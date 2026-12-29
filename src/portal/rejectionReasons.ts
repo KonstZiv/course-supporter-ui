@@ -108,6 +108,11 @@ const WHOLE_FILE: Record<string, ReasonArticle> = {
     what: 'portal.reason.wholeFile.suspiciousUnicode.what',
     action: 'portal.reason.wholeFile.suspiciousUnicode.action',
   },
+  // The name of the file sent, or of one in the archive (``not_opened`` says which).
+  suspicious_file_name: {
+    what: 'portal.reason.wholeFile.suspiciousFileName.what',
+    action: 'portal.reason.wholeFile.suspiciousFileName.action',
+  },
   prompt_injection: {
     what: 'portal.reason.wholeFile.promptInjection.what',
     action: 'portal.reason.wholeFile.promptInjection.action',
@@ -195,10 +200,28 @@ const PATH_STATE: Record<string, ReasonArticle> = {
   awaiting_author_funds: {
     what: 'portal.reason.pathState.awaitingAuthorFunds.what',
   },
+  // Taken, and held until the task has its criteria: nothing for the student to
+  // do, and above all not to send it again.
+  awaiting_criteria: {
+    what: 'portal.reason.pathState.awaitingCriteria.what',
+  },
 }
 
 export function reasonArticle(code: string): ReasonArticle | null {
   return WHOLE_FILE[code] ?? PATH_STATE[code] ?? null
+}
+
+/**
+ * The article for a refusal and the files it names. "No text to review" is not
+ * what happened where every file was left closed as one that may hold secrets.
+ */
+export function refusalArticle(
+  code: string,
+  notOpened: readonly PortalNotOpened[],
+): ReasonArticle | null {
+  const secrets = notOpened.length > 0 && notOpened.every((f) => f.reason === 'may_contain_secrets')
+  if (code === 'empty_document' && secrets) return IN_ARCHIVE.may_contain_secrets!
+  return reasonArticle(code)
 }
 
 // The phrase for a refused attempt, or null when this dictionary has nothing to
@@ -206,6 +229,7 @@ export function reasonArticle(code: string): ReasonArticle | null {
 export function rejectionPhrase(
   language: Language,
   rejection: PortalRejection,
+  notOpened: readonly PortalNotOpened[] = [],
 ): string | null {
   const name = rejection.details ?? ''
   if (rejection.code === 'magic_mismatch' && /\.(gz|tgz)$/i.test(name)) {
@@ -215,7 +239,7 @@ export function rejectionPhrase(
     const withNumbers = overBudgetWithNumbers(name)
     if (withNumbers) return articlePhrase(language, withNumbers)
   }
-  const article = reasonArticle(rejection.code)
+  const article = refusalArticle(rejection.code, notOpened)
   return article ? articlePhrase(language, article) : null
 }
 

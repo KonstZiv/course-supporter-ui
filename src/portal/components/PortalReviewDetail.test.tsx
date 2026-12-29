@@ -585,3 +585,62 @@ describe('PortalReviewDetail — відновлене кодування (кро
     expect(button(HELPED)).toHaveAttribute('aria-pressed', 'false')
   })
 })
+
+describe('PortalReviewDetail — an attempt that says what to do next', () => {
+  const secret = { path: '.env', reason: 'may_contain_secrets', size: 12 }
+  const refused = (code: string, not_opened: PortalNotOpened[]) =>
+    render(
+      <PortalReviewDetail
+        row={row({
+          status: 'rejected',
+          presentation: { state: 'not_opened', reason_code: code },
+          rejection: { code, details: 'main.py + run.txt.zip' },
+          not_opened,
+        })}
+      />,
+    )
+
+  it('a file name with hidden characters: rename it, and which one it is', () => {
+    refused('suspicious_file_name', [{ path: 'ma-in.py', reason: 'suspicious_file_name', size: 7 }])
+    expect(
+      screen.getByText(
+        /В імені файла є приховані або пошкоджені символи, тому ми не змогли його прийняти\. Перейменуйте, будь ласка, файл і здайте ще раз\.$/,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('ma-in.py')).toBeInTheDocument()
+    expect(screen.queryByText(/Спробуйте/)).toBeNull()
+  })
+
+  it('nothing but files that may hold secrets: said once, and not "no text"', () => {
+    refused('empty_document', [secret])
+    expect(screen.getAllByText(/такі файли зазвичай містять секрети/)).toHaveLength(1)
+    expect(screen.getByText('.env')).toBeInTheDocument()
+    expect(screen.queryByText(/немає тексту для перевірки/)).toBeNull()
+  })
+
+  it('a secret beside an unread picture: still no text to review', () => {
+    refused('empty_document', [secret, { path: 'a.png', reason: 'forbidden_type', size: 9 }])
+    expect(screen.getByText(/немає тексту для перевірки/)).toBeInTheDocument()
+  })
+
+  it('an empty file has nothing to name', () => {
+    refused('empty_document', [])
+    expect(screen.getByText(/немає тексту для перевірки/)).toBeInTheDocument()
+  })
+
+  it('waiting for the criteria: received, and no need to send it again', () => {
+    render(
+      <PortalReviewDetail
+        row={row({
+          status: 'awaiting_criteria',
+          presentation: { state: 'in_progress', reason_code: 'awaiting_criteria' },
+        })}
+      />,
+    )
+    expect(
+      screen.getByText(
+        'На перевірці — Вашу роботу отримано. Ментор ще готує критерії цього завдання й почне перевірку, щойно вони будуть готові. Надсилати роботу ще раз не потрібно.',
+      ),
+    ).toBeInTheDocument()
+  })
+})

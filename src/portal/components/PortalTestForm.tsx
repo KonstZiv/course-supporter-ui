@@ -3,6 +3,7 @@ import { Loader2, Send, CheckCircle2, AlertCircle, HelpCircle } from 'lucide-rea
 import { doorRefusal, portalApi, PortalApiError, unitsShortfall } from '../api/portalClient'
 import type { PortalLanguageEntry, TestStructureResponse } from '../types'
 import { getPortalLanguages } from '../languages'
+import { reveal } from '../reveal'
 import { defaultReviewLanguage } from '../reviewLanguage'
 import { iso3Of } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
@@ -36,8 +37,8 @@ function unansweredWarning(t: Translate, numbers: string[]): string {
 // changed while the student answered, the form reads it again.
 //
 // After a submission the attempts list below takes over, exactly as for a
-// file: ``onSubmitted`` reloads it and the tree, and the notice here retires
-// once the list shows the attempt.
+// file: ``onSubmitted`` reloads it and the tree, and the notice here stays while
+// the attempt is under review, or until a new tick.
 //
 // Units (BIL-E, stage 2b): a test is reviewed without them while something of
 // a package is left. The form asks the same estimate as the file form, without
@@ -46,16 +47,16 @@ function unansweredWarning(t: Translate, numbers: string[]): string {
 export function PortalTestForm({
   taskId,
   courseLanguage = null,
-  listedIds = [],
+  settledIds = [],
   onSubmitted,
 }: {
   taskId: string
   // The course's own language (ISO 639-3) off the tree root: the "course
   // language" option sends the code it names, as the file form does.
   courseLanguage?: string | null
-  // Ids the attempts list below has loaded; the "sent" notice lives until the
-  // attempt it announces is there.
-  listedIds?: string[]
+  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // the attempt it announces is one of them.
+  settledIds?: string[]
   onSubmitted: (submissionId: string) => void
 }) {
   const [structure, setStructure] = useState<TestStructureResponse | null>(null)
@@ -118,12 +119,12 @@ export function PortalTestForm({
   }, [])
 
   useEffect(() => {
-    if (sentId !== null && listedIds.includes(sentId)) {
+    if (sentId !== null && settledIds.includes(sentId)) {
       setSentId(null)
       setState('idle')
       setMessage('')
     }
-  }, [sentId, listedIds])
+  }, [sentId, settledIds])
 
   const toggle = (number: string, label: string) => {
     setTicked((prev) => {
@@ -317,6 +318,7 @@ export function PortalTestForm({
                   {cost === 'now_enough' && <CostCard nowEnough />}
                   {message && (
                     <div
+                      ref={reveal}
                       className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}
                     >
                       <Icon size={16} className="shrink-0 mt-0.5" />

@@ -43,6 +43,7 @@ import type {
   SubmissionPolicyResponse,
   PortalMe,
   PortalMediaResponse,
+  PortalNotOpened,
   PortalPublicNumbers,
   PortalReviewEstimate,
   PortalSubmissionDetail,
@@ -127,6 +128,14 @@ export function doorRefusal(err: unknown): PortalDoorRefusal | null {
   const { code, details } = detail as { code?: unknown; details?: unknown }
   if (typeof code !== 'string') return null
   return { code, details: typeof details === 'string' ? details : null }
+}
+
+// The files a door's refusal is about: left closed, or with a name that is not
+// taken. Empty when it named none.
+export function refusedFiles(err: unknown): PortalNotOpened[] {
+  if (!(err instanceof PortalApiError)) return []
+  const { detail } = (err.body ?? {}) as { detail?: { not_opened?: unknown } | null }
+  return Array.isArray(detail?.not_opened) ? (detail.not_opened as PortalNotOpened[]) : []
 }
 
 export interface ReplyRefusal {
@@ -366,8 +375,8 @@ export const portalApi = {
   // KD18 P5: presigned download of a project task's active base ORIGINAL archive
   // (D2 option B — served on demand, not baked into the descriptor). A visible
   // task with no READY base throws a PortalApiError whose body.detail is the
-  // distinct "No base is available for this task yet." — the caller tells it
-  // apart from an access-failure 404 (body.detail = "Task not found.").
+  // distinct "No base is available for this task yet." (an access-failure 404
+  // says "Task not found."); the student reads the portal's words for either.
   base: (taskId: string) =>
     authGet<PortalBaseDownload>(`/api/v1/portal/tasks/${taskId}/base`),
   // Task 05: the student's answer about a review. A repeat answer replaces the

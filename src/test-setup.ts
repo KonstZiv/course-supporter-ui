@@ -17,6 +17,9 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 }
 
+// Nothing scrolls either: a test that asks where to brings its own.
+Element.prototype.scrollIntoView ??= () => {}
+
 // Nor does it answer media queries. This one knows the queries by width, which
 // are all the apps ask: a test sets ``window.innerWidth`` before it renders, or
 // sends ``resize`` after it.

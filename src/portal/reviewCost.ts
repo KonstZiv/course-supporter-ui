@@ -12,7 +12,7 @@
 
 import type { Language } from '../i18n/languages'
 import { translate } from '../i18n/translate'
-import type { PortalReviewEstimate, PortalUnitsShortfall } from './types'
+import type { PortalNotOpened, PortalReviewEstimate, PortalUnitsShortfall } from './types'
 import { ceilingEnough, ceilingShort, pricedEnough, pricedShort } from './unitsTexts'
 
 /** Where the estimate of the current file (or of none) stands. */
@@ -21,8 +21,9 @@ export type EstimateOutcome =
   // ``afterWait``: the estimate asked again once the units reached the
   // threshold the panel waited for.
   | { status: 'ready'; estimate: PortalReviewEstimate; afterWait: boolean }
-  // 422: the doors refuse the file; the sentence is the submission's own.
-  | { status: 'refused'; message: string }
+  // 422: the doors refuse the file; the sentence is the submission's own, with
+  // the files it is about.
+  | { status: 'refused'; message: string; files: PortalNotOpened[] }
   // The network, a 5xx, a 404.
   | { status: 'failed' }
   // 401: the client is already taking the student to sign in.
@@ -35,7 +36,7 @@ export type CostView =
   // A plain line (rows 1, 3, 4). ``gated``: the button waits for the answer.
   | { kind: 'line'; text: string; gated: boolean }
   // The doors' refusal of the file (row 5); the button stays.
-  | { kind: 'refusal'; text: string }
+  | { kind: 'refusal'; text: string; files: PortalNotOpened[] }
   // The cost card (rows 6, 7, 9). ``nowEnough``: the units came while the
   // panel waited.
   | { kind: 'card'; text: string; nowEnough: boolean }
@@ -105,7 +106,7 @@ export function costView(
         gated: false,
       }
     case 'refused':
-      return { kind: 'refusal', text: outcome.message }
+      return { kind: 'refusal', text: outcome.message, files: outcome.files }
     case 'silent':
       return NOTHING
     case 'ready':
