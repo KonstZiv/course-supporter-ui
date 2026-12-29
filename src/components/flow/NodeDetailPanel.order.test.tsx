@@ -212,20 +212,34 @@ describe("NodeDetailPanel — the materials' order", () => {
         detail: { code: 'MATERIALS_BUSY', details: 'raw' },
       }),
       BUSY,
+      0,
     ],
-    ['409 of another kind', new ApiError(409, 'API error 409', null), failed('Лекція')],
-    ['500', new ApiError(500, 'API error 500', null), failed('Лекція')],
-    ['no connection', new TypeError('Failed to fetch'), failed('Лекція')],
-  ])('%s: its words, the order stays', async (_, refusal, words) => {
+    ['409 of another kind', new ApiError(409, 'API error 409', null), failed('Лекція'), 0],
+    ['500', new ApiError(500, 'API error 500', null), failed('Лекція'), 1],
+    ['no connection', new TypeError('Failed to fetch'), failed('Лекція'), 1],
+  ])('%s: its words, the order stays', async (_, refusal, words, rereads) => {
     post.mockRejectedValue(refusal)
     open()
     press(up('Лекція'))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(words)
+    await waitFor(() => expect(arrow(up('Лекція'))).toBeEnabled())
     expect(shown()).toEqual(['План', 'Тест', 'Лекція', 'Відео'])
-    expect(getDetail).not.toHaveBeenCalled()
-    expect(arrow(up('Лекція'))).toBeEnabled()
+    expect(getDetail).toHaveBeenCalledTimes(rereads)
     expect(arrow(up('Лекція'))).toHaveFocus()
+  })
+
+  it.each([
+    ['no answer', new TypeError('Failed to fetch')],
+    ['500', new ApiError(500, 'API error 500', null)],
+  ])('%s, though the server had moved it: the screen takes its order', async (_, failure) => {
+    post.mockRejectedValue(failure)
+    getDetail.mockResolvedValue(nodeWith([PLAN, LECTURE, TEST, VIDEO]))
+    open()
+    press(up('Лекція'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(failed('Лекція'))
+    await waitFor(() => expect(shown()).toEqual(['План', 'Лекція', 'Тест', 'Відео']))
   })
 
   it('404: the words, and the tree without the material', async () => {

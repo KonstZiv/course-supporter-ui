@@ -436,8 +436,12 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             : t('panel.flow.detail.moveFailed', { name }),
           materialName: name,
         })
-        // The material is gone: show the section as it is now.
-        if (err instanceof ApiError && err.status === 404) await reread()
+        // Read the section as it is now, unless the server has said that it
+        // changed nothing: a 4xx other than 404 (the material is gone). No
+        // answer and a 5xx may both come after the move was made.
+        const unchanged =
+          err instanceof ApiError && err.status < 500 && err.status !== 404
+        if (!unchanged) await reread()
       }
       setMoving(false)
     },
