@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCourseStore } from '../../stores/course'
 import { useWorkListStore } from '../../stores/workList'
 import { documentsApi } from '../../api/documents'
+import { ApiError } from '../../api/client'
 import { nodesApi } from '../../api/nodes'
 import { StatusBadge } from '../ui/StatusBadge'
 import { Chip } from '../testEditor/Chip'
@@ -56,6 +57,8 @@ import {
   Loader2,
   Link2,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react'
 import { useDropzone } from 'react-dropzone'
 import { findNode } from '../../utils/tree'
@@ -74,6 +77,20 @@ const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
   short_task: 'panel.upload.taskType.shortTask.label',
   task: 'panel.upload.taskType.task.label',
   project: 'panel.upload.taskType.project.label',
+}
+
+/** Which way an arrow moves its material: one place up or down. */
+type Step = -1 | 1
+
+/** An arrow's DOM id, by which the focus finds it after a move. */
+const arrowId = (materialId: string, step: Step) =>
+  `move-${materialId}-${step === -1 ? 'up' : 'down'}`
+
+/** The server's refusal while one of the section's materials is being saved. */
+function isMaterialsBusy(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 409) return false
+  const body = err.body as { detail?: { code?: unknown } } | null
+  return body?.detail?.code === 'MATERIALS_BUSY'
 }
 
 /* ── Main panel ── */
@@ -146,6 +163,12 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
 
   // The material whose name the author is changing.
   const [renaming, setRenaming] = useState<AuthoredDocumentSummary | null>(null)
+
+  // A move on its way: every arrow waits, so that no second place is counted
+  // from the order the screen is about to lose.
+  const [moving, setMoving] = useState(false)
+  // The arrow pressed last, until the focus is back on it.
+  const pressedArrow = useRef<{ id: string; step: Step } | null>(null)
 
   // Upload confirmation state
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
@@ -375,15 +398,56 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
     [language, node, runRetry, t],
   )
 
-  // The name is saved by now. A tree that could not be re-read is the
-  // connection's trouble, which the service banner tells about.
-  const handleRenamed = useCallback(async () => {
+  // A re-read after the server has answered a change. A tree that could not be
+  // read is the connection's trouble, which the service banner tells about.
+  const reread = useCallback(async () => {
     try {
       await refresh()
     } catch {
-      // The new name comes with the next re-read.
+      // The change comes with the next re-read.
     }
   }, [refresh])
+
+  const handleMove = useCallback(
+    async (mat: AuthoredDocumentSummary, place: number, step: Step) => {
+      const name = documentLabel(mat)
+      pressedArrow.current = { id: mat.id, step }
+      setMoving(true)
+      setActionError(null)
+      try {
+        await documentsApi.reorder(mat.id, place)
+        await reread()
+      } catch (err) {
+        setActionError({
+          message: isMaterialsBusy(err)
+            ? t('panel.flow.detail.moveBusy')
+            : t('panel.flow.detail.moveFailed', { name }),
+          materialName: name,
+        })
+        // The material is gone: show the section as it is now.
+        if (err instanceof ApiError && err.status === 404) await reread()
+      }
+      setMoving(false)
+    },
+    [reread, t],
+  )
+
+  // A disabled or re-inserted button loses the focus. It goes back to the arrow
+  // of the same material — the other one at either end of the list — unless the
+  // author has moved it somewhere else meanwhile.
+  useEffect(() => {
+    const pressed = pressedArrow.current
+    if (moving || !pressed) return
+    pressedArrow.current = null
+    const same = document.getElementById(arrowId(pressed.id, pressed.step))
+    const other = document.getElementById(
+      arrowId(pressed.id, pressed.step === -1 ? 1 : -1),
+    )
+    const focused = document.activeElement
+    if (focused !== document.body && focused !== same) return
+    const target = same?.matches(':disabled') ? other : same
+    target?.focus()
+  }, [moving])
 
   // Toggle material role on existing material (clickable badge)
   const handleToggleRole = useCallback(
@@ -566,7 +630,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             {t('panel.flow.detail.noDocuments')}
           </p>
         ) : (
-          node.authored_documents.map((mat) => {
+          node.authored_documents.map((mat, index) => {
             const meta = sourceTypeMeta(language, mat.source_type)
             const Icon = iconMap[meta.icon] || FileIcon
             const isMethodological = mat.material_role === 'methodological'
@@ -715,7 +779,37 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                     <DocumentStructureBlock documentId={mat.id} />
                   )}
                 </div>
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                {/* Below `sm` five buttons in a row would leave the name some
+                    60px of the 320: they stand in two columns, arrows first. */}
+                <div className="flex max-sm:grid max-sm:grid-cols-2 gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                  {([-1, 1] as const).map((step) => {
+                    const Arrow = step === -1 ? ArrowUp : ArrowDown
+                    const name = documentLabel(mat)
+                    const label =
+                      step === -1
+                        ? t('panel.flow.detail.moveUp', { name })
+                        : t('panel.flow.detail.moveDown', { name })
+                    // The server counts the place over every material of the
+                    // section — the list as the tree gives it.
+                    const place = index + step
+                    const atEnd =
+                      place < 0 || place >= node.authored_documents.length
+                    return (
+                      <button
+                        key={step}
+                        id={arrowId(mat.id, step)}
+                        type="button"
+                        onClick={() => handleMove(mat, place, step)}
+                        disabled={moving || atEnd}
+                        className="p-1.5 rounded-lg hover:bg-navy-pale transition-colors
+                                   disabled:opacity-30 disabled:hover:bg-transparent"
+                        aria-label={label}
+                        title={label}
+                      >
+                        <Arrow size={14} className="text-navy" />
+                      </button>
+                    )
+                  })}
                   {!isTest && (mat.state === 'error' || mat.state === 'ready') && (
                     <button
                       onClick={() => handleRetry(mat)}
@@ -769,7 +863,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
           courseTitle={tree?.title ?? null}
           sectionTitle={node.title ?? null}
           onClose={() => setRenaming(null)}
-          onSaved={handleRenamed}
+          onSaved={reread}
         />
       )}
 

@@ -97,6 +97,14 @@ export const documentsApi = {
   delete: (entryId: string) =>
     api.delete<void>(`/api/v1/documents/${entryId}`),
 
+  // Move a material to a place (from zero) among all materials of its section.
+  // 409 ``MATERIALS_BUSY`` → one is being saved; nothing changed.
+  reorder: (entryId: string, order: number) =>
+    api.post<AuthoredDocumentResponse>(
+      `/api/v1/documents/${entryId}/reorder`,
+      { order },
+    ),
+
   retry: (entryId: string, force: boolean = false) =>
     api.post<{ job_id: string }>(
       `/api/v1/documents/${entryId}/retry${force ? '?force=true' : ''}`,
