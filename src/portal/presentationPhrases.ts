@@ -17,7 +17,7 @@
 // So a code this build has never heard of still gets a true sentence, and a
 // state it has never heard of still gets one.
 
-import type { Language } from '../i18n/languages'
+import { localeOf, type Language } from '../i18n/languages'
 import { translate, type MessageKey } from '../i18n/translate'
 import type { PortalPresentation, PortalPresentationState } from './types'
 import { articlePhrase, reasonArticle, UNKNOWN_REASON } from './rejectionReasons'
@@ -93,6 +93,13 @@ export function presentationPhrase(language: Language, presentation: PortalPrese
   if (article) return articlePhrase(language, article)
   const phrase = STATE_PHRASE[state as PortalPresentationState]
   return phrase ? translate(language, phrase) : articlePhrase(language, UNKNOWN_REASON)
+}
+
+/** When an attempt was sent, as the reader's language writes it. */
+export function attemptDate(language: Language, iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString(localeOf(language), { dateStyle: 'short', timeStyle: 'short' })
 }
 
 // Does this state mean "there is a review to fetch"? The one question the

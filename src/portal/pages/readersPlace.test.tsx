@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
   courseMaterials: vi.fn(),
   material: vi.fn(),
   submissions: vi.fn(),
+  submission: vi.fn(),
+  remarkThreads: vi.fn(),
+  testStructure: vi.fn(),
   billingOutlook: vi.fn(),
 }))
 vi.mock('../api/portalClient', async (importOriginal) => {
@@ -470,6 +473,230 @@ describe('the place in the text of a step', () => {
     await title('Конспект')
     await grow(LONG)
     expect(y).toBe(2000)
+  })
+})
+
+// A step whose work is a file: which part of it is open, and whose result.
+describe('the part of a task', () => {
+  const STEP = `${LESSON}/h1`
+  const attempt = (id: string, state: string) => ({
+    id,
+    presentation: { state, reason_code: null },
+    score: state === 'reviewed' ? 72 : null,
+    verdict: state === 'reviewed' ? { passed: false, correctness: 'incorrect' } : null,
+    created_at: '2026-12-28T10:00:00Z',
+    original_filename: `${id}.py`,
+    rejection: null,
+    not_opened: [],
+    recovered_encoding: null,
+    attempt_no: null,
+  })
+  const given = (...attempts: ReturnType<typeof attempt>[]) => {
+    const [last] = attempts
+    const homework = {
+      ...material('h1', 'Позивний'),
+      kind: 'task',
+      task_type: 'task',
+      overlay: { presentation: last?.presentation ?? null, last: last ?? null, best: null },
+    } as PortalMaterialItem
+    api.courseMaterials.mockResolvedValue(
+      section('r', 'Python Starter', [], [
+        section('n1', 'Вступ', [homework, material('m1', 'Конспект')]),
+      ]),
+    )
+    api.submissions.mockResolvedValue(attempts)
+  }
+  const tab = (name: string) => screen.getByRole('tab', { name })
+  const openTab = () => screen.getByRole('tab', { selected: true }).textContent
+  const row = async (id: string) =>
+    (await screen.findByText(`${id}.py`, { selector: 'li *' })).closest('li')!.querySelector('button')!
+  const review = (id: string) => screen.findByText(`Рецензія на ${id}`)
+  const text = () => screen.findByText('Відкрити / Завантажити')
+
+  const widthBefore = window.innerWidth
+  beforeEach(() => {
+    given(attempt('second', 'reviewed'), attempt('first', 'reviewed'))
+    api.submission.mockImplementation((id: string) =>
+      Promise.resolve({
+        ...attempt(id, 'reviewed'),
+        review_markdown: `Рецензія на ${id}`,
+        structure: null,
+        delta: null,
+        own_feedback: null,
+      }),
+    )
+  })
+  afterEach(() => {
+    window.innerWidth = widthBefore
+  })
+
+  it('the replies still on their way are not the end of the page', async () => {
+    let answer!: (threads: unknown) => void
+    api.remarkThreads.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    api.submission.mockResolvedValue({
+      ...attempt('second', 'reviewed'),
+      review_markdown: 'Рецензія на second',
+      structure: { language: 'ukr', new_remarks: [{ item_id: 'i1', what: 'Немає міста.' }] },
+      delta: null,
+      own_feedback: null,
+    })
+    open(STEP)
+    await review('second')
+    await text()
+    await row('second')
+    expect(document.querySelector('[data-absent]')).not.toBeNull()
+    await act(async () => answer({ accepting_replies: true, threads: [] }))
+    expect(document.querySelector('[data-absent]')).toBeNull()
+  })
+
+  it.each(['Завдання', 'Здати', 'Зауваження'])(
+    'on a phone the tab «%s» is open again after a reload and after "back", at its place',
+    async (name) => {
+      window.innerWidth = 390
+      open(STEP)
+      await title('Позивний')
+      fireEvent.click(tab(name))
+      await readTo(1200)
+      reload()
+      await title('Позивний')
+      expect(openTab()).toBe(name)
+      await grow(LONG)
+      expect(y).toBe(1200)
+      fireEvent.click(link(/^Далі: /))
+      await title('Конспект')
+      await go('back')
+      await title('Позивний')
+      expect(openTab()).toBe(name)
+      await grow(LONG)
+      expect(y).toBe(1200)
+    },
+  )
+
+  it('three columns: the task or the result, and the attempt it is of', async () => {
+    window.innerWidth = 1280
+    open(STEP)
+    await review('second')
+    fireEvent.click(await row('first'))
+    await review('first')
+    await readTo(700)
+    reload()
+    expect(await review('first')).toBeVisible()
+    expect(await row('first')).toHaveAttribute('aria-current', 'true')
+    await grow(LONG)
+    expect(y).toBe(700)
+    fireEvent.click(screen.getByRole('button', { name: 'Текст завдання' }))
+    reload()
+    expect(await text()).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Зауваження' }))
+    expect(await review('first')).toBeVisible()
+  })
+
+  it('"back" to the task keeps it, though the review came meanwhile; the course is read again', async () => {
+    window.innerWidth = 1280
+    given(attempt('second', 'in_progress'))
+    open(STEP)
+    await text()
+    await row('second')
+    fireEvent.click(link(/^Далі: /))
+    await title('Конспект')
+    api.submissions.mockResolvedValue([attempt('second', 'reviewed')])
+    const read = api.courseMaterials.mock.calls.length
+    await go('back')
+    await title('Позивний')
+    expect(await row('second')).toHaveTextContent('72/100')
+    expect(await text()).toBeVisible()
+    expect(await review('second')).not.toBeVisible()
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(read + 1))
+  })
+
+  it('a link opens the step anew, whatever was open on it', async () => {
+    window.innerWidth = 1280
+    open(STEP)
+    await review('second')
+    fireEvent.click(screen.getByRole('button', { name: 'Текст завдання' }))
+    fireEvent.click(link(/^Далі: /))
+    await title('Конспект')
+    fireEvent.click(link('Назад'))
+    await title('Позивний')
+    expect(await review('second')).toBeVisible()
+  })
+
+  it('another part opened before the page is whole: the old place is not brought back', async () => {
+    window.innerWidth = 390
+    open(STEP)
+    await title('Позивний')
+    await readTo(1200)
+    reload()
+    await title('Позивний')
+    fireEvent.click(tab('Здати'))
+    await grow(LONG)
+    expect(y).toBe(0)
+  })
+
+  it('an attempt kept that is there no more, a part that never was: the step as it opens', async () => {
+    window.innerWidth = 1280
+    open(STEP)
+    await review('second')
+    window.dispatchEvent(new Event('pagehide'))
+    gone()
+    const [name] = Object.keys(sessionStorage)
+    const kept = sessionStorage.getItem(name!)!
+    expect(kept).toContain('"second"')
+    sessionStorage.setItem(name!, kept.replace('"second"', '"lost"'))
+    load()
+    expect(await review('second')).toBeVisible()
+    gone()
+    sessionStorage.setItem(name!, kept.replace('"remarks"', '"else"'))
+    load()
+    expect(await review('second')).toBeVisible()
+  })
+
+  const never = () => new Promise(() => undefined)
+  it.each([
+    ['the attempts', api.submissions],
+    ['the review', api.submission],
+  ])('while %s are on the way the page is not taken as whole', async (_, request) => {
+    window.innerWidth = 1280
+    open(STEP)
+    await review('second')
+    await readTo(2000)
+    request.mockImplementation(never)
+    reload()
+    await title('Позивний')
+    vi.useFakeTimers()
+    await grow(1100)
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(y).toBe(0)
+  })
+
+  it('nor while the questions of a test are, or its attempts', async () => {
+    const test = {
+      ...material('h1', 'Позивний'),
+      kind: 'task',
+      task_type: 'test',
+      test_form: true,
+      overlay: { presentation: null, last: null, best: null },
+    } as PortalMaterialItem
+    api.courseMaterials.mockResolvedValue(
+      section('r', 'Python Starter', [], [section('n1', 'Вступ', [test])]),
+    )
+    const questions = { version: 'v1', accepting_answers: true, questions: [] }
+    for (const late of [api.testStructure, api.submissions]) {
+      api.testStructure.mockResolvedValue(questions)
+      api.submissions.mockResolvedValue([])
+      open(STEP)
+      await screen.findByText('Ще немає спроб.')
+      await readTo(2000)
+      late.mockImplementation(never)
+      reload()
+      await title('Позивний')
+      vi.useFakeTimers()
+      await grow(1100)
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      expect(y).toBe(0)
+      vi.useRealTimers()
+      gone()
+    }
   })
 })
 

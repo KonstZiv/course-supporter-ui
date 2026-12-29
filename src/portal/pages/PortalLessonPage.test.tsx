@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import type { PortalMaterialItem, PortalMaterialTreeNode } from '../types'
 
@@ -381,7 +381,10 @@ describe('back and next', () => {
   it('stand after the form and the attempts of a task', async () => {
     openAt(`${LESSON}/n1/t3`)
     await stepTitle('Позивний')
-    const attempts = await screen.findByText('Ще немає спроб.')
+    // The list says it beside the form; the result, hidden until there is one, too.
+    const attempts = await screen.findByText('Ще немає спроб.', {
+      selector: 'section[aria-label="Здати"] *',
+    })
     expect(
       attempts.compareDocumentPosition(back()!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
@@ -429,11 +432,11 @@ describe('a step opened', () => {
     fireEvent.change(screen.getByLabelText('Файл рішення'), {
       target: { files: [new File(['print()'], 'a.py')] },
     })
-    expect(screen.getByRole('button', { name: 'Надіслати' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeEnabled()
     fireEvent.click(stepLinks()[4]!)
     await stepTitle('Квиток на Місяць')
     expect(screen.getByLabelText('Коментар')).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Надіслати' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeDisabled()
     expect(api.submissions.mock.calls).toEqual([['t3'], ['t5']])
   })
 
@@ -487,7 +490,7 @@ describe('after a submission', () => {
         answer = resolve
       }),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати на перевірку' }))
     await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
     // While the tree is read again the page stands as it was.
     expect(screen.getByRole('heading', { level: 2, name: 'Позивний' })).toBeInTheDocument()
@@ -522,7 +525,7 @@ describe('after a submission', () => {
     await pickFile()
     api.submitTask.mockResolvedValue({ submission_id: 's', status: 'received', duplicate: false })
     api.courseMaterials.mockResolvedValue({ ...TREE, children })
-    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати на перевірку' }))
     await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
     await act(async () => undefined)
     expect(screen.getByRole('heading', { level: 1, name: 'Вступ' })).toBeInTheDocument()
@@ -548,7 +551,7 @@ describe('after a submission', () => {
     await pickFile()
     let sent: (answer: unknown) => void = () => undefined
     api.submitTask.mockReturnValue(new Promise((resolve) => (sent = resolve)))
-    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати на перевірку' }))
     let old: (tree: PortalMaterialTreeNode) => void = () => undefined
     api.courseMaterials.mockReturnValueOnce(new Promise((resolve) => (old = resolve)))
     await act(() => router.navigate(COURSE))
@@ -770,6 +773,50 @@ describe('on a phone: the list of steps over the page', () => {
     fireEvent.click(current())
     await act(() => router.navigate(-1))
     expect(path()).toBe(COURSE)
+  })
+
+  // The second tap of two lands on the row that has just come under the finger.
+  const tap = (el: Element, after: number, down = after, detail = 1) => {
+    const at = (event: Event, ms: number) => {
+      Object.defineProperty(event, 'timeStamp', { value: shownAt + ms })
+      fireEvent(el, event)
+    }
+    if (down >= 0) at(createEvent.pointerDown(el), down)
+    at(createEvent.click(el, { detail }), after)
+  }
+  let shownAt = 0
+
+  it.each([
+    ['at once', 40, 40],
+    ['after a pause', 350, 300],
+    ['begun too early, let go later', 500, 390],
+    ['begun on the button, before the list', 30, -1],
+  ])('a tap on a row %s after the list opens chooses nothing', async (_, after, down) => {
+    const { path } = openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    shownAt = performance.now()
+    const list = await openList()
+    const row = list.getByRole('link', { name: /Позивний/ })
+    tap(row, after, down)
+    tap(list.getByRole('link', { current: 'step' }), after, down)
+    await act(async () => undefined)
+    expect(overlay()).toBeInTheDocument()
+    expect(path()).toBe(`${LESSON}/n1/m1`)
+    // A tap of its own, later, does.
+    tap(row, 2000)
+    await stepTitle('Позивний')
+  })
+
+  it('the keyboard and the cross work at once', async () => {
+    openAt(`${LESSON}/n1/m1`)
+    await stepTitle('Що таке програма')
+    shownAt = performance.now()
+    tap((await openList()).getByRole('button', { name: 'Закрити перелік кроків' }), 40)
+    await waitFor(() => expect(overlay()).toBeNull())
+    const list = await openList()
+    // Enter on a link: a click no pointer made, `detail` is 0.
+    tap(list.getByRole('link', { name: /Позивний/ }), 40, -1, 0)
+    await stepTitle('Позивний')
   })
 
   it('a step chosen opens instead of the list; back leads to the step before', async () => {

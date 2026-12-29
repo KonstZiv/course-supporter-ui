@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Loader2, Upload, CheckCircle2, Info, AlertCircle } from 'lucide-react'
+import { clsx } from 'clsx'
 import { portalApi, PortalApiError, unitsShortfall } from '../api/portalClient'
 import type {
   PortalLanguageEntry,
@@ -44,7 +45,9 @@ export function PortalSubmitForm({
   courseLanguage = null,
   base = null,
   listedIds = [],
+  attempted,
   onSubmitted,
+  onNotSent,
 }: {
   taskId: string
   // Which row of the submission policy applies (step Д). Crosses the wire as a
@@ -62,7 +65,14 @@ export function PortalSubmitForm({
   // attempt it announces is visible there, and not a moment longer — see the
   // effect below.
   listedIds?: string[]
+  // Whether the student has sent work for this task before: the form is then
+  // "submit again". Not given for a test answered with a file, whose form keeps
+  // the words it had.
+  attempted?: boolean
   onSubmitted: (submissionId: string) => void
+  // The work was on its way and is not a new attempt: the form says why, and it
+  // may be out of sight by then (``TaskWork`` hides it behind a tab).
+  onNotSent?: () => void
 }) {
   const [file, setFile] = useState<File | null>(null)
   const [note, setNote] = useState('')
@@ -207,6 +217,7 @@ export function PortalSubmitForm({
         // corrective 1: neutral, NOT an error; no new attempt → no re-fetch.
         setState('duplicate')
         setMessage(t('portal.submit.duplicate'))
+        onNotSent?.()
       } else {
         setState('success')
         setMessage(t('portal.submit.sent'))
@@ -230,10 +241,12 @@ export function PortalSubmitForm({
         setState('idle')
         setMessage('')
         estimate.refused(shortfall)
+        onNotSent?.()
         return
       }
       setState('error')
       setMessage(submitErrorMessage(uiLanguage, err))
+      onNotSent?.()
     }
   }
 
@@ -266,7 +279,15 @@ export function PortalSubmitForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
-      <h3 className="font-display text-lg text-ink">{t('portal.submit.title')}</h3>
+      <h3 className="font-display text-lg text-ink">
+        {t(
+          attempted === undefined
+            ? 'portal.submit.title'
+            : attempted
+              ? 'portal.work.submitAgain'
+              : 'portal.work.submit',
+        )}
+      </h3>
       <input
         key={pickerKey}
         type="file"
@@ -284,7 +305,7 @@ export function PortalSubmitForm({
         <select
           value={language}
           onChange={(e) => setChosenLanguage(e.target.value)}
-          className="input"
+          className={clsx('input', attempted !== undefined && 'xl:px-2.5')}
         >
           {/* Hidden when the root carries no language — a CHECK forbids it,
               so this is a malformed root rather than a state to design for,
@@ -361,14 +382,14 @@ export function PortalSubmitForm({
             costGated
           }
           title={baseNotReady ? t('portal.submit.baseNotReadyTitle') : undefined}
-          className="btn-primary"
+          className={clsx('btn-primary', attempted !== undefined && 'xl:w-full xl:px-3')}
         >
           {state === 'submitting' ? (
             <Loader2 size={18} className="animate-spin" />
           ) : (
             <>
               <Upload size={16} />
-              {t('portal.submit.send')}
+              {t(attempted === undefined ? 'portal.submit.send' : 'portal.work.send')}
             </>
           )}
         </button>

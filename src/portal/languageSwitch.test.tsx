@@ -283,7 +283,7 @@ describe('signed in', () => {
     pressEnglish()
     const picker = (await screen.findByLabelText('Solution file')) as HTMLInputElement
     expect(picker.files?.[0]?.name).toBe('solution.py')
-    expect(screen.getByRole('button', { name: /Submit/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send for review' })).toBeEnabled()
   })
 })
 

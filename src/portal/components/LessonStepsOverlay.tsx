@@ -1,9 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type MouseEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, List } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import type { Lesson } from '../lessons'
 import { LessonStepList } from './LessonStepList'
+
+/** How long the rows of a list just opened take no taps, in milliseconds. */
+const DEAF_MS = 400
 
 /**
  * On a phone: the button that opens the steps of the lesson, and the steps over
@@ -14,6 +17,10 @@ import { LessonStepList } from './LessonStepList'
  * "back" closes a dialog on Android only, and not in every browser there; on an
  * iPhone it would leave the lesson. So everything that closes the list goes back
  * over that entry, and a step chosen replaces it.
+ *
+ * A second tap on the button falls on the row that has come under the finger. So
+ * the rows take no tap begun in the first moments; the keyboard and the cross
+ * work at once.
  */
 export function LessonStepsOverlay({
   lesson,
@@ -31,6 +38,8 @@ export function LessonStepsOverlay({
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const openedAt = useRef<typeof location>(null)
+  const shownAt = useRef(0)
+  const pressedAt = useRef<number | null>(null)
 
   useEffect(() => {
     const list = dialog.current
@@ -40,6 +49,8 @@ export function LessonStepsOverlay({
       return
     }
     if (!list.open) list.showModal()
+    shownAt.current = performance.now()
+    pressedAt.current = null
     list.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
     // A modal stops the clicks on the page under it, not its scrolling.
     document.documentElement.style.overflow = 'hidden'
@@ -55,6 +66,15 @@ export function LessonStepsOverlay({
     if (open || openedAt.current === location) return
     openedAt.current = location
     navigate(location, { state: { steps: true } })
+  }
+
+  const dropEarlyTap = (e: MouseEvent) => {
+    // ``detail`` is 0 for a click that no pointer made. A tap begun on the button
+    // has no press here: it is as early as its click.
+    if (e.detail === 0 || !(e.target as Element).closest('a')) return
+    if ((pressedAt.current ?? e.timeStamp) - shownAt.current >= DEAF_MS) return
+    e.preventDefault()
+    e.stopPropagation()
   }
 
   return (
@@ -74,6 +94,8 @@ export function LessonStepsOverlay({
       <dialog
         ref={dialog}
         aria-label={t('portal.lesson.stepsTitle')}
+        onPointerDownCapture={(e) => (pressedAt.current = e.timeStamp)}
+        onClickCapture={dropEarlyTap}
         onClose={() => {
           // Not left to the effect: it waits for the history to leave the list.
           document.documentElement.style.overflow = ''

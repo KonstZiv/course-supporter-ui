@@ -140,7 +140,7 @@ function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; ad
           aria-labelledby={`${id}-name ${id}-steps`}
           aria-expanded={expanded}
           onClick={toggle}
-          className="btn-ghost btn-sm shrink-0 whitespace-nowrap"
+          className="btn-ghost btn-sm shrink-0 whitespace-nowrap max-lg:min-h-11"
         >
           {t('portal.lesson.steps', { count: lessonOf(section).steps.length })}
           <Chevron size={16} aria-hidden />

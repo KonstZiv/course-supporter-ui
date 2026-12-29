@@ -1,6 +1,13 @@
 import { useLayoutEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { isSwitched, keepPlace, keepSwitched, placeOf, type Place } from '../stores/place'
+import {
+  isSwitched,
+  keepPlace,
+  keepSwitched,
+  placeOf,
+  type Place,
+  type TaskView,
+} from '../stores/place'
 import { usePortalSession } from '../stores/session'
 
 /** How long a page that is still too short may stay so before it is taken as whole. */
@@ -73,7 +80,7 @@ export function usePlace() {
     const keep = () => {
       // Signing out has just cleared what is kept.
       if (usePortalSession.getState().token === null) return
-      keepPlace(key, { y: page.y, slide: page.slide, visit: page.visit })
+      keepPlace(key, { y: page.y, slide: page.slide, visit: page.visit, view: page.view })
     }
     const stand = () => {
       window.scrollTo({ top: page.y, behavior: 'instant' })
@@ -128,7 +135,15 @@ export function usePlace() {
   }, [page, key])
 
   const keepSlide = (slide: number) => void (page.slide = slide)
-  return { visit: page.visit, returned: page.returned, slide: page.slide, keepSlide }
+  const keepView = (view: TaskView) => {
+    // Another part, or another attempt, is another text: the place still being
+    // brought back is not in it. (An attempt named after none is the newest, listed.)
+    const { part, attempt } = page.view ?? view
+    if (part !== view.part || (attempt ?? view.attempt) !== view.attempt) page.bringing = false
+    page.view = view
+  }
+  const { visit, returned, slide, view } = page
+  return { visit, returned, slide, keepSlide, view, keepView }
 }
 
 /** Whether the student switched a section from how it stands at first, while this tab is open. */

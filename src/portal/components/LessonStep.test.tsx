@@ -70,7 +70,7 @@ describe('LessonStep (c3a submit wiring)', () => {
   it('renders the submit form for a task item', async () => {
     render(<LessonStep item={TASK} number={1} total={1} onSubmitted={vi.fn()} />)
     await waitFor(() =>
-      expect(screen.getByText('Надіслати рішення')).toBeInTheDocument(),
+      expect(screen.getByText('Здати роботу')).toBeInTheDocument(),
     )
   })
 
@@ -81,7 +81,7 @@ describe('LessonStep (c3a submit wiring)', () => {
     await waitFor(() =>
       expect(screen.getByText('Відкрити / Завантажити')).toBeInTheDocument(),
     )
-    expect(screen.queryByText('Надіслати рішення')).not.toBeInTheDocument()
+    expect(screen.queryByText('Здати роботу')).not.toBeInTheDocument()
   })
 
   it('calls onSubmitted after a successful submit', async () => {
@@ -169,7 +169,7 @@ describe('LessonStep — project base affordance + purpose (KD18 P5)', () => {
     )
     await waitFor(() => expect(screen.getByText('Крок 1 з 1. Проєкт')).toBeInTheDocument())
     expect(screen.queryByText('Базовий проєкт')).not.toBeInTheDocument()
-    expect(screen.getByText('Надіслати рішення')).toBeInTheDocument()
+    expect(screen.getByText('Здати роботу')).toBeInTheDocument()
   })
 
   it('base ready → active button; click fetches base + opens a new tab', async () => {

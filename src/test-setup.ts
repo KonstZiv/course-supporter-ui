@@ -17,6 +17,21 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 }
 
+// Nor does it answer media queries. This one knows the queries by width, which
+// are all the apps ask: a test sets ``window.innerWidth`` before it renders, or
+// sends ``resize`` after it.
+window.matchMedia ??= (query: string) => {
+  const from = Number(/\(min-width: (\d+)px\)/.exec(query)?.[1])
+  return {
+    get matches() {
+      return window.innerWidth >= from
+    },
+    addEventListener: (_: string, changed: () => void) => window.addEventListener('resize', changed),
+    removeEventListener: (_: string, changed: () => void) =>
+      window.removeEventListener('resize', changed),
+  } as unknown as MediaQueryList
+}
+
 // Global RTL DOM cleanup after every test. With vitest globals=false, RTL
 // does not auto-cleanup, so each mounted tree would otherwise leak across
 // tests ("found multiple elements"). Registering it here (DD-2.4-M, Task

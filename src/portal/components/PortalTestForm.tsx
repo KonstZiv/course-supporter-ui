@@ -216,13 +216,13 @@ export function PortalTestForm({
       <h3 className="font-display text-lg text-ink">{t('portal.test.title')}</h3>
 
       {structure === null && !loadError && (
-        <div className="flex items-center gap-2 text-ink-muted text-sm">
+        <div data-absent className="flex items-center gap-2 text-ink-muted text-sm">
           <Loader2 size={16} className="animate-spin" />
           {t('portal.test.loading')}
         </div>
       )}
       {loadError && (
-        <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
+        <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
           {t('portal.test.loadFailed')}
         </div>
       )}
