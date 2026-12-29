@@ -248,6 +248,25 @@ describe("NodeDetailPanel — the materials' order", () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('after a re-read that failed, a press reads the tree, not moves from the old order', async () => {
+    // The server has the lecture above the test; the screen does not yet.
+    getDetail.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    getDetail.mockResolvedValue(nodeWith([PLAN, LECTURE, TEST, VIDEO]))
+    open()
+    press(up('Лекція'))
+    await waitFor(() => expect(arrow(up('Відео'))).toBeEnabled())
+    press(up('Відео'))
+
+    await waitFor(() => expect(shown()).toEqual(['План', 'Лекція', 'Тест', 'Відео']))
+    expect(post).toHaveBeenCalledTimes(1)
+
+    // The order on the screen is the server's again: the next press moves.
+    await waitFor(() => expect(arrow(up('Відео'))).toBeEnabled())
+    press(up('Відео'))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(post).toHaveBeenLastCalledWith('/api/v1/documents/video/reorder', { order: 2 })
+  })
+
   it('the next move takes the last refusal away', async () => {
     post.mockRejectedValueOnce(new ApiError(500, 'API error 500', null))
     open()

@@ -66,6 +66,7 @@ import type {
   AssignmentType,
   AuthoredDocumentSummary,
   MaterialRole,
+  NodeWithDocuments,
 } from '../../types/api'
 
 const iconMap: Record<string, typeof FileText> = {
@@ -169,6 +170,10 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
   const [moving, setMoving] = useState(false)
   // The arrow pressed last, until the focus is back on it.
   const pressedArrow = useRef<{ id: string; step: Step } | null>(null)
+
+  // The tree left on the screen by a re-read that failed: the server has moved
+  // on from it. Any later re-read brings a new one.
+  const staleTree = useRef<NodeWithDocuments | null>(null)
 
   // Upload confirmation state
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
@@ -404,9 +409,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
     try {
       await refresh()
     } catch {
-      // The change comes with the next re-read.
+      staleTree.current = tree
     }
-  }, [refresh])
+  }, [refresh, tree])
 
   const handleMove = useCallback(
     async (mat: AuthoredDocumentSummary, place: number, step: Step) => {
@@ -414,6 +419,13 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
       pressedArrow.current = { id: mat.id, step }
       setMoving(true)
       setActionError(null)
+      // No place is counted from an order known to be old: the press only
+      // brings the server's.
+      if (staleTree.current === tree) {
+        await reread()
+        setMoving(false)
+        return
+      }
       try {
         await documentsApi.reorder(mat.id, place)
         await reread()
@@ -429,7 +441,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
       }
       setMoving(false)
     },
-    [reread, t],
+    [reread, t, tree],
   )
 
   // A disabled or re-inserted button loses the focus. It goes back to the arrow
