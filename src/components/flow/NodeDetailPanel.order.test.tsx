@@ -258,6 +258,11 @@ describe("NodeDetailPanel — the materials' order", () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
+  it('a name cut short is whole in the hint of its line', () => {
+    open()
+    expect(screen.getByText('Лекція')).toHaveAttribute('title', 'Лекція')
+  })
+
   it("the row's buttons show under the pointer and under the keyboard focus", () => {
     open()
     expect(arrow(up('Лекція')).parentElement).toHaveClass(

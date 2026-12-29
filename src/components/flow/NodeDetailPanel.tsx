@@ -666,7 +666,10 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                   <Icon size={16} className={meta.color} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink truncate">
+                  <p
+                    className="text-sm font-medium text-ink truncate"
+                    title={documentLabel(mat)}
+                  >
                     {documentLabel(mat)}
                   </p>
                   <p className="text-xs text-ink-muted truncate" title={kindLine}>
@@ -779,9 +782,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                     <DocumentStructureBlock documentId={mat.id} />
                   )}
                 </div>
-                {/* Below `sm` five buttons in a row would leave the name some
-                    60px of the 320: they stand in two columns, arrows first. */}
-                <div className="flex max-sm:grid max-sm:grid-cols-2 gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                {/* Two rows filled column by column, the arrows first: five
+                    buttons take the width of three and the name keeps its own. */}
+                <div className="grid grid-rows-2 grid-flow-col gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   {([-1, 1] as const).map((step) => {
                     const Arrow = step === -1 ? ArrowUp : ArrowDown
                     const name = documentLabel(mat)
