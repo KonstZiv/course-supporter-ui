@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { unzipSync } from 'fflate'
+import { unzipSync, zipSync } from 'fflate'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import { resetPortalLanguages } from '../languages'
@@ -11,6 +11,10 @@ import type { PortalReviewEstimate } from '../types'
 // before sending, and what exactly goes to the server. (A test answered with a
 // file keeps its field: `PortalSubmitForm.test.tsx`.)
 
+vi.mock('fflate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fflate')>()
+  return { ...actual, zipSync: vi.fn(actual.zipSync) }
+})
 vi.mock('../api/portalClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/portalClient')>()
   return {
@@ -164,6 +168,19 @@ describe('dragging', () => {
   const carrying = (...files: File[]) => ({
     dataTransfer: { files, items: [], types: ['Files'], dropEffect: 'none' },
   })
+  /** As a browser gives them: a folder is a file too, and only its item tells. */
+  const withFolder = (folder: string, ...files: File[]) => ({
+    dataTransfer: {
+      files: [...files, file(folder)],
+      items: [...files, file(folder)].map((it, i) => ({
+        kind: 'file',
+        getAsFile: () => it,
+        webkitGetAsEntry: () => ({ isDirectory: i === files.length }),
+      })),
+      types: ['Files'],
+      dropEffect: 'none',
+    },
+  })
   const frame = () => input().closest('[data-drop]')!
 
   it('into the frame: the files are chosen', async () => {
@@ -198,16 +215,56 @@ describe('dragging', () => {
     expect(after.defaultPrevented).toBe(false)
   })
 
-  it('a project takes one: several dropped at once are not guessed between', async () => {
+  it('a project takes one: of several dropped at once the student leaves theirs', async () => {
     await openForm('project')
+    const said = 'Проєкт, будь ласка, здавайте одним архівом: .zip або .tar.gz.'
+    expect(screen.getAllByText(said)).toHaveLength(1)
     fireEvent.drop(frame(), carrying(file('one.zip'), file('two.zip')))
-    expect(names()).toEqual([])
-    fireEvent.drop(frame(), carrying(file('one.zip')))
-    expect(names()).toEqual(['one.zip'])
+    expect(names()).toEqual(['one.zip', 'two.zip'])
+    expect(screen.getAllByText(said)).toHaveLength(2)
+    expect(screen.queryByText(/Архів здають окремо/)).toBeNull()
+    await act(async () => {})
+    expect(send()).toBeDisabled()
+    expect(priced()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Прибрати one.zip' }))
+    expect(screen.getAllByText(said)).toHaveLength(1)
+    await waitFor(() => expect(send()).toBeEnabled())
+    expect(priced().map((f) => f.name)).toEqual(['two.zip'])
+  })
+
+  it.each(['short_task', 'project'])('a folder is not taken, and it is said: %s', async (type) => {
+    await openForm(type)
+    fireEvent.drop(frame(), withFolder('src'))
+    expect(names()).toEqual(['src'])
+    expect(screen.getByText('Цей формат файла не приймається.')).toBeVisible()
+    expect(send()).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Прибрати src' }))
+    expect(screen.queryByText('Цей формат файла не приймається.')).toBeNull()
+    expect(priced()).toEqual([])
+  })
+
+  it('files dropped with a folder are chosen beside it', async () => {
+    await openForm()
+    fireEvent.drop(frame(), withFolder('src', file('main.py'), file('run.txt')))
+    expect(names()).toEqual(['main.py', 'run.txt', 'src'])
+    fireEvent.click(screen.getByRole('button', { name: 'Прибрати src' }))
+    await waitFor(() => expect(send()).toBeEnabled())
   })
 })
 
 describe('what goes to the server', () => {
+  it('files that could not be packed do not leave the student before a dead button', async () => {
+    vi.mocked(zipSync).mockImplementationOnce(() => {
+      throw new RangeError('Array buffer allocation failed')
+    })
+    await openForm()
+    choose(file('main.py'), file('run.txt'))
+    expect(await screen.findAllByText(/^Схоже, файл змінився/)).toHaveLength(2)
+    choose(file('main.py'), file('run.txt'))
+    await waitFor(() => expect(send()).toBeEnabled())
+    expect(screen.queryByText(/^Схоже, файл змінився/)).toBeNull()
+  })
+
   it('one file: that very file, for the price and for the review', async () => {
     await openForm()
     const main = file('main.py')

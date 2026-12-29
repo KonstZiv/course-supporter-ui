@@ -237,6 +237,7 @@ export function LessonStep({
               taskId={item.id}
               taskType={item.task_type}
               courseLanguage={courseLanguage}
+              // As it was for a test answered with a file: any attempt listed is news.
               settledIds={listed?.all}
               onSubmitted={handleSubmitted}
             />

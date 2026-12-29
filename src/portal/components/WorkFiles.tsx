@@ -3,15 +3,18 @@ import { File as FileIcon, X } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useT } from '../../i18n/LanguageContext'
 import { reveal } from '../reveal'
+import { FOLDER } from '../work'
 
 const carriesFiles = (data: DataTransfer | null) => !!data?.types.includes('Files')
 
-/** What was dropped, without the folders: each comes as a file that cannot be read. */
+/** What was dropped; a folder is marked as one, to be refused under its name. */
 function droppedFiles({ files, items }: DataTransfer): File[] {
-  const folders = [...items]
-    .filter((item) => item.webkitGetAsEntry?.()?.isDirectory)
-    .map((item) => item.getAsFile()?.name)
-  return [...files].filter((file) => !folders.includes(file.name))
+  const folder = [...items]
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.webkitGetAsEntry?.()?.isDirectory)
+  return [...files].map((file, i) =>
+    folder[i] ? new File([], file.name, { type: FOLDER }) : file,
+  )
 }
 
 /**
@@ -76,9 +79,8 @@ export function WorkFiles({
     setOver(false)
     if (locked || !carriesFiles(e.dataTransfer)) return
     e.preventDefault()
-    const dropped = droppedFiles(e.dataTransfer)
-    // Which of several archives is the project is not ours to guess.
-    if (!single || dropped.length === 1) add(dropped)
+    // Several archives for a project too: which of them it is, the student says.
+    add(droppedFiles(e.dataTransfer))
   }
 
   const chosen = files.length > 0

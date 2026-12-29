@@ -73,6 +73,7 @@ describe('the name of the archive', () => {
     ['nor does a key', ['id_rsa', 'main.py'], 'main.py + id_rsa.zip'],
     // Else the server refuses the name of the archive, and does not say whose it is.
     ['a hidden character stays in the file alone', ['main.py', 'ru\u202en.txt'], 'main.py + run.txt.zip'],
+    ['nor does it hide a name of secrets', ['\u200b.env.example', 'main.py'], 'main.py + .env.example.zip'],
   ])('%s', (_, names, expected) => {
     expect(archiveName(names)).toBe(expected)
   })

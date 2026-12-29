@@ -30,7 +30,7 @@ const NAME_MAX_CHARS = 60
 
 /** Without the hidden characters of a file's name: the server names the file then. */
 export function archiveName(names: readonly string[]): string {
-  const [first, ...others] = inOrder(names).map((name) => name.replace(/\p{C}/gu, ''))
+  const [first, ...others] = inOrder(names.map((name) => name.replace(/\p{C}/gu, '')))
   const all = [first, ...others].join(' + ')
   return `${all.length <= NAME_MAX_CHARS ? all : `${first} + ${others.length}`}.zip`
 }
@@ -67,6 +67,9 @@ export async function workOf(files: readonly File[]): Promise<File> {
   return new File([archive], archiveName(names), { type: 'application/zip' })
 }
 
+/** The type given to a folder that was dropped: a browser hands it over as a file. */
+export const FOLDER = 'inode/directory'
+
 // Read by the server on their own and not inside an archive, where they would be
 // left closed: the student would pay for a review that has not seen them.
 const DOCUMENTS = ['.docx', '.pdf']
@@ -90,7 +93,8 @@ export function fileProblem(
   policy: SubmissionPolicyEntry | null,
 ): string | null {
   const extension = extensionOf(file.name)
-  if (extension !== null && policy !== null && !policy.accept.includes(extension)) {
+  const refused = extension !== null && policy !== null && !policy.accept.includes(extension)
+  if (refused || file.type === FOLDER) {
     return translate(language, 'portal.reason.wholeFile.forbiddenType.what')
   }
   if (files.length > 1) {

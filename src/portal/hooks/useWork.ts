@@ -8,10 +8,10 @@ import { fileProblem, togetherProblem, UnreadableFiles, workOf } from '../work'
  * is asked for (``work``: null — nothing is chosen; undefined — not known yet, or
  * there is a problem, and the server is not to be asked).
  *
- * ``checked`` false — the one file of a test answered with a file: it is sent as
- * it is, and the server judges it.
+ * ``single`` — a project, one archive. ``checked`` false — the one file of a test
+ * answered with a file: it is sent as it is, and the server judges it.
  */
-export function useWork(policy: SubmissionPolicyEntry | null, checked: boolean) {
+export function useWork(policy: SubmissionPolicyEntry | null, single: boolean, checked: boolean) {
   const language = useLanguage()
   const t = useT()
   const [files, setFiles] = useState<File[]>([])
@@ -22,9 +22,10 @@ export function useWork(policy: SubmissionPolicyEntry | null, checked: boolean) 
   const problemOf = (file: File) => {
     if (!checked) return null
     if (unreadable.includes(file)) return t('portal.files.changed')
-    return fileProblem(language, file, files, policy)
+    return fileProblem(language, file, single ? [file] : files, policy)
   }
-  const together = checked ? togetherProblem(language, files, archive, policy) : null
+  let together = checked ? togetherProblem(language, files, archive, policy) : null
+  if (single && files.length > 1) together = t('portal.files.oneArchive')
   const unfit = together !== null || files.some((file) => problemOf(file) !== null)
 
   useEffect(() => {
@@ -32,9 +33,9 @@ export function useWork(policy: SubmissionPolicyEntry | null, checked: boolean) 
     let active = true
     workOf(files).then(
       (made) => active && setPacked({ of: files, archive: made }),
-      (err: unknown) => {
-        if (active && err instanceof UnreadableFiles) setUnreadable(err.files)
-      },
+      // Not packed for a reason of another kind: to choose them again is the way on.
+      (err: unknown) =>
+        active && setUnreadable(err instanceof UnreadableFiles ? err.files : files),
     )
     return () => {
       active = false

@@ -47,9 +47,10 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
 // they are enough. While charging is off, nothing of it shows.
 //
 // Homework is one or several files, a project one archive (``WorkFiles``); the
-// price is asked for exactly what would be sent (``useWork``), and before sending
-// it is made again from the files as they are by then. A test answered with a
-// file has none of this: its form is the browser's own field, as it was.
+// price is asked for exactly what would be sent (``useWork``). Before sending the
+// files are read again: a file corrected after the price goes as it is by then,
+// and the price is not asked again. A test answered with a file has none of this:
+// its form is the browser's own field, as it was.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -112,8 +113,11 @@ export function PortalSubmitForm({
   // The reader's language — not the review's (``language`` above).
   const uiLanguage = useLanguage()
   const t = useT()
+  // The task's own kind until the policy has come, or if it does not.
+  const single = policy?.archive_only ?? taskType === 'project'
   const { files, setFiles, problemOf, together, unfit, setUnreadable, work } = useWork(
     policy,
+    single,
     !isTest,
   )
   const language =
@@ -326,8 +330,7 @@ export function PortalSubmitForm({
         <WorkFiles
           files={files}
           onChange={handleFiles}
-          // The task's own kind until the policy has come, or if it does not.
-          single={policy?.archive_only ?? taskType === 'project'}
+          single={single}
           accept={policy?.accept.join(',')}
           locked={state === 'submitting'}
           problemOf={problemOf}
