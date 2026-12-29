@@ -4,10 +4,11 @@ import { doorRefusal, portalApi, PortalApiError, unitsShortfall } from '../api/p
 import type { PortalLanguageEntry, TestStructureResponse } from '../types'
 import { getPortalLanguages } from '../languages'
 import { reveal } from '../reveal'
-import { defaultReviewLanguage } from '../reviewLanguage'
+import { reviewLanguageOf } from '../reviewLanguage'
 import { iso3Of } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
 import { TEST_THRESHOLD, testCostView } from '../reviewCost'
+import { useDraft } from '../hooks/useDraft'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useLanguage, useT, type Translate } from '../../i18n/LanguageContext'
@@ -23,6 +24,16 @@ function unansweredWarning(t: Translate, numbers: string[]): string {
   return t('portal.test.unanswered', { count: numbers.length, list: numbers.join(', ') })
 }
 
+/** The ticks kept from before, as far as this test has such answers. */
+function ticksOn(test: TestStructureResponse, kept: Record<string, string[]>) {
+  return Object.fromEntries(
+    test.questions.map(({ number, options }) => [
+      number,
+      (kept[number] ?? []).filter((label) => options.some((o) => o.label === label)),
+    ]),
+  )
+}
+
 // A test answered with its answers (mentor-rebuild task 07). Stands in
 // place of the content and of the file form, and only when the tree says so
 // (``test_form === true``, DD-SP-BD).
@@ -35,6 +46,9 @@ function unansweredWarning(t: Translate, numbers: string[]): string {
 // (decision 23). A refusal names its reason; the words are this side's
 // (``submissionCodes.ts``), never the server's ``details``. When the test
 // changed while the student answered, the form reads it again.
+//
+// The ticks and the review language outlive a reload (``useDraft``); the ticks
+// only on the version of the test they were given to.
 //
 // After a submission the attempts list below takes over, exactly as for a
 // file: ``onSubmitted`` reloads it and the tree, and the notice here stays while
@@ -59,6 +73,7 @@ export function PortalTestForm({
   settledIds?: string[]
   onSubmitted: (submissionId: string) => void
 }) {
+  const draft = useDraft(taskId)
   const [structure, setStructure] = useState<TestStructureResponse | null>(null)
   const [loadError, setLoadError] = useState(false)
   // Bumped to read the test again — after the server said it changed.
@@ -70,14 +85,13 @@ export function PortalTestForm({
   const [sentId, setSentId] = useState<string | null>(null)
   // The review language the student picked in the field; until then the
   // field opens on the default (``defaultReviewLanguage``).
-  const [chosenLanguage, setChosenLanguage] = useState<string | null>(null)
+  const [chosenLanguage, setChosenLanguage] = useState(() => draft.begun().language ?? null)
   const [languages, setLanguages] = useState<PortalLanguageEntry[]>([])
 
   // The reader's language — not the review's (``language`` above).
   const uiLanguage = useLanguage()
   const t = useT()
-  const language =
-    chosenLanguage ?? defaultReviewLanguage(iso3Of(uiLanguage), courseLanguage, languages)
+  const language = reviewLanguageOf(chosenLanguage, iso3Of(uiLanguage), courseLanguage, languages)
   const responseLanguage = language || courseLanguage || null
   const estimate = useReviewEstimate(taskId, null, responseLanguage)
   const cost = testCostView(estimate.outcome, estimate.last)
@@ -92,7 +106,10 @@ export function PortalTestForm({
         if (!active) return
         setStructure(s)
         // A new version may ask other questions: nothing ticked carries over.
-        setTicked({})
+        const { test } = draft.begun()
+        const same = test?.version === s.version
+        setTicked(same ? ticksOn(s, test.ticked) : {})
+        if (!same) draft.keep({ test: undefined })
       })
       .catch((err) => {
         if (!active) return
@@ -102,7 +119,7 @@ export function PortalTestForm({
     return () => {
       active = false
     }
-  }, [taskId, reloadKey])
+  }, [taskId, reloadKey, draft])
 
   // The language list — the same read, failing soft the same way, as the file
   // form's review-language field; the same default (``defaultReviewLanguage``).
@@ -127,15 +144,15 @@ export function PortalTestForm({
   }, [sentId, settledIds])
 
   const toggle = (number: string, label: string) => {
-    setTicked((prev) => {
-      const current = prev[number] ?? []
-      return {
-        ...prev,
-        [number]: current.includes(label)
-          ? current.filter((l) => l !== label)
-          : [...current, label],
-      }
-    })
+    const current = ticked[number] ?? []
+    const next = {
+      ...ticked,
+      [number]: current.includes(label)
+        ? current.filter((l) => l !== label)
+        : [...current, label],
+    }
+    setTicked(next)
+    if (structure) draft.keep({ test: { version: structure.version, ticked: next } })
     // A new tick is a new attempt in the making: the last outcome has had its say.
     if (state !== 'idle' && state !== 'submitting') {
       setState('idle')
@@ -155,6 +172,7 @@ export function PortalTestForm({
     if (structure === null) return
     setState('submitting')
     setMessage('')
+    const settleDraft = draft.send()
     // Every question goes, a blank one as an empty list: "answered nothing" is
     // what the student confirmed, and the server counts it wrong.
     const answers = Object.fromEntries(
@@ -169,9 +187,11 @@ export function PortalTestForm({
       setState('success')
       setMessage(t('portal.test.sent'))
       setTicked({})
+      settleDraft(true)
       setSentId(res.submission_id)
       onSubmitted(res.submission_id)
     } catch (err) {
+      settleDraft(false)
       if (err instanceof PortalApiError && err.status === 401) return // centralised
       // Nothing of a package is left after all: the panel, the ticks stay.
       const shortfall = unitsShortfall(err)
@@ -237,15 +257,16 @@ export function PortalTestForm({
                   <legend className="text-sm font-medium text-ink">
                     {q.number}. {q.text}
                   </legend>
-                  <div className="mt-2 space-y-1.5">
+                  <div className="mt-2 space-y-1.5 max-lg:space-y-0">
                     {q.options.map((o) => (
                       <label
                         key={o.label}
-                        className="flex items-start gap-2 text-sm text-ink-light"
+                        className="flex items-start gap-2 text-sm text-ink-light max-lg:min-h-11
+                                   max-lg:items-center max-lg:py-2"
                       >
                         <input
                           type="checkbox"
-                          className="mt-0.5"
+                          className="mt-0.5 shrink-0 max-lg:mt-0"
                           checked={(ticked[q.number] ?? []).includes(o.label)}
                           onChange={() => toggle(q.number, o.label)}
                           disabled={!accepting || state === 'submitting'}
@@ -273,7 +294,10 @@ export function PortalTestForm({
                 </span>
                 <select
                   value={language}
-                  onChange={(e) => setChosenLanguage(e.target.value)}
+                  onChange={(e) => {
+                    setChosenLanguage(e.target.value)
+                    draft.keep({ language: e.target.value })
+                  }}
                   className="input"
                 >
                   {courseLanguage !== null && (

@@ -10,7 +10,7 @@ import type {
 } from '../types'
 import { getPortalLanguages } from '../languages'
 import { reveal } from '../reveal'
-import { defaultReviewLanguage } from '../reviewLanguage'
+import { reviewLanguageOf } from '../reviewLanguage'
 import { iso3Of } from '../../i18n/languages'
 import { formatFileSize } from '../rejectionReasons'
 import { getSubmissionPolicy, policyFor } from '../submissionPolicy'
@@ -18,6 +18,7 @@ import { submitErrorMessage } from '../submissionCodes'
 import { formatCount, noteLength, STUDENT_NOTE_MAX_CHARS } from '../studentNote'
 import { costView, type CostView } from '../reviewCost'
 import { UnreadableFiles, workOf } from '../work'
+import { useDraft } from '../hooks/useDraft'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useWork } from '../hooks/useWork'
@@ -49,8 +50,9 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
 // Homework is one or several files, a project one archive (``WorkFiles``); the
 // price is asked for exactly what would be sent (``useWork``). Before sending the
 // files are read again: a file corrected after the price goes as it is by then,
-// and the price is not asked again. A test answered with a file has none of this:
-// its form is the browser's own field, as it was.
+// and the price is not asked again. The comment and the review language outlive a
+// reload (``useDraft``). A test answered with a file has none of this: its form is
+// the browser's own field, as it was.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -86,7 +88,9 @@ export function PortalSubmitForm({
   onNotSent?: () => void
 }) {
   const isTest = attempted === undefined
-  const [note, setNote] = useState('')
+  const draft = useDraft(isTest ? null : taskId)
+  const [begun] = useState(draft.begun)
+  const [note, setNote] = useState(begun.note ?? '')
   const [state, setState] = useState<SubmitState>('idle')
   const [message, setMessage] = useState('')
   // The files a refusal named; shown under ``message``.
@@ -94,9 +98,9 @@ export function PortalSubmitForm({
   // Empty string is the "course language" option — the absence of a choice,
   // not a choice of nothing. It is never sent (the server reads a blank form
   // value as "not given" anyway, but sending it would still be noise).
-  // The review language the student picked in the field; until then the
-  // field opens on the default (``defaultReviewLanguage``).
-  const [chosenLanguage, setChosenLanguage] = useState<string | null>(null)
+  // The review language the student picked in the field, now or before a reload;
+  // else the field opens on the default (``reviewLanguageOf``).
+  const [chosenLanguage, setChosenLanguage] = useState<string | null>(begun.language ?? null)
   const [languages, setLanguages] = useState<PortalLanguageEntry[]>([])
   const [policy, setPolicy] = useState<SubmissionPolicyEntry | null>(null)
   // The attempt this form announced and is still announcing. Cleared when the
@@ -120,8 +124,7 @@ export function PortalSubmitForm({
     single,
     !isTest,
   )
-  const language =
-    chosenLanguage ?? defaultReviewLanguage(iso3Of(uiLanguage), courseLanguage, languages)
+  const language = reviewLanguageOf(chosenLanguage, iso3Of(uiLanguage), courseLanguage, languages)
   // Every option now sends the code it names. "Мовою курсу" used to send
   // nothing, which made the server fall back — to the student's STORED
   // preference first, so a student whose last review was in English got
@@ -227,6 +230,7 @@ export function PortalSubmitForm({
       return
     }
     say('submitting')
+    const settleDraft = draft.send()
     const fd = new FormData()
     if (responseLanguage) fd.append('response_language', responseLanguage)
     if (note.trim()) fd.append('student_note', note.trim())
@@ -239,6 +243,7 @@ export function PortalSubmitForm({
       const res = await portalApi.submitTask(taskId, fd)
       if (res.duplicate) {
         // corrective 1: neutral, NOT an error; no new attempt → no re-fetch.
+        settleDraft(false)
         say('duplicate', t('portal.submit.duplicate'))
         onNotSent?.()
       } else {
@@ -248,12 +253,14 @@ export function PortalSubmitForm({
         // the note and an enabled button behind invites a second identical
         // submission that only the server's hash check refuses.
         setFiles([])
-        setNote('')
+        setNote((now) => (now === note ? '' : now)) // not what is written since
+        settleDraft(true)
         setPickerKey((k) => k + 1)
         setSentId(res.submission_id)
         onSubmitted(res.submission_id) // re-fetch the tree → overlay none→pending
       }
     } catch (err) {
+      settleDraft(false)
       if (err instanceof UnreadableFiles) {
         // Said under each of them.
         setUnreadable(err.files)
@@ -343,7 +350,10 @@ export function PortalSubmitForm({
         </span>
         <select
           value={language}
-          onChange={(e) => setChosenLanguage(e.target.value)}
+          onChange={(e) => {
+            setChosenLanguage(e.target.value)
+            draft.keep({ language: e.target.value })
+          }}
           className={clsx('input', !isTest && 'xl:px-2.5')}
         >
           {/* Hidden when the root carries no language — a CHECK forbids it,
@@ -366,7 +376,10 @@ export function PortalSubmitForm({
       <div>
         <textarea
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => {
+            setNote(e.target.value)
+            draft.keep({ note: e.target.value })
+          }}
           placeholder={t('portal.submit.notePlaceholder')}
           aria-label={t('portal.submit.noteLabel')}
           aria-describedby={noteCounterId}

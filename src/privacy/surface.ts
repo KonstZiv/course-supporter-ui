@@ -29,6 +29,14 @@ export const STORAGE_KEYS = {
    * sections unfolded or folded. Never sent; gone with the tab and the session.
    */
   portalPlaces: 'cs_portal_places',
+  /**
+   * Portal, `sessionStorage`: what the student has begun and not sent, by the id
+   * of the task — the comment to the work, the review language they picked, the
+   * ticks of a test and the version of it; and the student's identifier, so that
+   * no one else is shown it. No files and no names of files. Never sent; gone
+   * when the work is accepted, and with the tab and the session.
+   */
+  portalDrafts: 'cs_portal_drafts',
 } as const
 
 /** The only modules that may touch `localStorage` (paths from the repo root). */
@@ -41,4 +49,7 @@ export const STORAGE_MODULES = [
 ] as const
 
 /** The only modules that may touch `sessionStorage`, which a tab takes with it. */
-export const TAB_STORAGE_MODULES = ['src/portal/stores/place.ts'] as const
+export const TAB_STORAGE_MODULES = [
+  'src/portal/stores/place.ts',
+  'src/portal/stores/draft.ts',
+] as const
