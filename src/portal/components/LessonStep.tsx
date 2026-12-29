@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi, PortalApiError } from '../api/portalClient'
-import type { PortalMaterialItem, PortalMediaResponse } from '../types'
-import { PURPOSE_KEY, purposeOf } from '../purpose'
+import type {
+  PortalMaterialItem,
+  PortalMediaResponse,
+  PortalSubmissionListItem,
+} from '../types'
+import type { TaskView } from '../stores/place'
+import { PURPOSE_KEY, purposeOf, takesWork } from '../purpose'
 import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
 import { PortalTestForm } from './PortalTestForm'
-import { ProjectBaseSection } from './ProjectBaseSection'
+import { TaskWork } from './TaskWork'
 import { useT } from '../../i18n/LanguageContext'
 import type { MessageKey } from '../../i18n/translate'
 
@@ -27,6 +32,9 @@ import type { MessageKey } from '../../i18n/translate'
 // content to ask for: the server answers 404 for it, and the form is the test.
 // A backend that does not send the flag leaves the file form.
 //
+// Homework and a project have the place to submit and the result beside their
+// text (``TaskWork``); a test has its form and its attempts under it, here.
+//
 // On a phone (narrower than ``lg``) a video comes first and its name, number and
 // description under it. In the markup they stay before it, for a screen reader:
 // the article is a flex column there, and the video is ordered to its top.
@@ -40,6 +48,8 @@ export function LessonStep({
   returned = false,
   slide,
   onSlide,
+  view,
+  onView,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -58,6 +68,9 @@ export function LessonStep({
   returned?: boolean
   slide?: number
   onSlide?: (slide: number) => void
+  // The part of a task they had open, where its work is a file.
+  view?: TaskView
+  onView?: (view: TaskView) => void
   onSubmitted: () => void
 }) {
   const hasContent = item.test_form !== true
@@ -67,6 +80,7 @@ export function LessonStep({
   const [error, setError] = useState<MessageKey | null>(null)
   const t = useT()
   const titleRef = useRef<HTMLHeadingElement>(null)
+  const titleId = useId()
   // c3b: a successful submit (the form calls onSubmitted only on success, never
   // on a duplicate — corrective 1) bumps this so the attempts list re-fetches
   // the new row alongside the tree overlay (Q7).
@@ -75,6 +89,9 @@ export function LessonStep({
   // form (above) and the list (below) are siblings — the notice one of them
   // prints retires when the other adopts the attempt.
   const [listedIds, setListedIds] = useState<string[]>([])
+  const handleListed = useCallback((attempts: PortalSubmissionListItem[] | null) => {
+    if (attempts !== null) setListedIds(attempts.map(({ id }) => id))
+  }, [])
 
   const handleSubmitted = () => {
     setAttemptsReload((n) => n + 1)
@@ -111,13 +128,8 @@ export function LessonStep({
     }
   }, [item.id, hasContent])
 
-  return (
-    <article
-      className={clsx(
-        'max-lg:flex max-lg:flex-col',
-        item.kind === 'task' && 'lg:rounded-2xl lg:border lg:border-canvas-dark lg:bg-white lg:p-7',
-      )}
-    >
+  const about = (
+    <>
       <p className="text-[0.9375rem] text-ink-muted">
         {t('portal.lesson.position', {
           n: number,
@@ -127,6 +139,7 @@ export function LessonStep({
       </p>
       <h2
         ref={titleRef}
+        id={titleId}
         tabIndex={-1}
         className="mt-1 break-words font-display text-[1.75rem] leading-tight text-ink focus:outline-none"
       >
@@ -143,49 +156,71 @@ export function LessonStep({
       {explainsSteps && (
         <p className="mt-4 rounded-xl bg-navy-pale p-4 text-ink">{t('portal.lesson.hint')}</p>
       )}
-      {(purpose === 'homework' || purpose === 'project') && (
+      {takesWork(item) && (
         <p className="mt-4 rounded-xl bg-navy-pale p-4 text-ink lg:hidden">
           {t('portal.lesson.onComputer')}
         </p>
       )}
       {stepsOverlay}
-
-      {hasContent && (
-        <div className={clsx('mt-5', isVideo && 'max-lg:contents')}>
-          {media === null && !error && (
-            <div
-              data-absent
-              className={clsx(
-                'flex items-center justify-center gap-2 text-ink-muted py-12',
-                // The video's own place, so that it does not push the name down.
-                isVideo && `${VIDEO_FIRST} max-lg:aspect-video`,
-              )}
-            >
-              <Loader2 size={18} className="animate-spin" />
-              {t('portal.common.loading')}
-            </div>
+    </>
+  )
+  const content = hasContent && (
+    <div className={clsx('mt-5', isVideo && 'max-lg:contents')}>
+      {media === null && !error && (
+        <div
+          data-absent
+          className={clsx(
+            'flex items-center justify-center gap-2 text-ink-muted py-12',
+            // The video's own place, so that it does not push the name down.
+            isVideo && `${VIDEO_FIRST} max-lg:aspect-video`,
           )}
-          {error && (
-            <div
-              data-absent
-              className="p-3 rounded-xl bg-coral-pale text-coral text-sm max-lg:mt-5"
-            >
-              {t(error)}
-            </div>
-          )}
-          {media && (
-            <PortalMaterialView media={media} item={item} slide={slide} onSlide={onSlide} />
-          )}
+        >
+          <Loader2 size={18} className="animate-spin" />
+          {t('portal.common.loading')}
         </div>
       )}
+      {error && (
+        <div
+          data-absent
+          className="p-3 rounded-xl bg-coral-pale text-coral text-sm max-lg:mt-5"
+        >
+          {t(error)}
+        </div>
+      )}
+      {media && (
+        <PortalMaterialView media={media} item={item} slide={slide} onSlide={onSlide} />
+      )}
+    </div>
+  )
+
+  if (takesWork(item)) {
+    return (
+      <TaskWork
+        item={item}
+        titleId={titleId}
+        about={about}
+        text={content}
+        courseLanguage={courseLanguage}
+        view={view}
+        onView={onView}
+        onSubmitted={onSubmitted}
+      />
+    )
+  }
+  return (
+    <article
+      className={clsx(
+        'max-lg:flex max-lg:flex-col',
+        item.kind === 'task' && 'lg:rounded-2xl lg:border lg:border-canvas-dark lg:bg-white lg:p-7',
+      )}
+    >
+      {about}
+      {content}
 
       {item.kind === 'task' && (
         <div
           className={clsx('mt-6 space-y-8', hasContent && 'border-t border-canvas-dark pt-5')}
         >
-          {item.task_type === 'project' && item.base && (
-            <ProjectBaseSection taskId={item.id} base={item.base} />
-          )}
           {item.test_form === true ? (
             <PortalTestForm
               taskId={item.id}
@@ -198,7 +233,6 @@ export function LessonStep({
               taskId={item.id}
               taskType={item.task_type}
               courseLanguage={courseLanguage}
-              base={item.base}
               listedIds={listedIds}
               onSubmitted={handleSubmitted}
             />
@@ -206,7 +240,7 @@ export function LessonStep({
           <PortalSubmissionsList
             taskId={item.id}
             reloadKey={attemptsReload}
-            onLoaded={setListedIds}
+            onLoaded={handleListed}
           />
         </div>
       )}

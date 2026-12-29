@@ -129,7 +129,10 @@ describe('PortalCoursePage', () => {
       `/${TENANT}/courses/r/lessons/n1`,
     )
     // The nested section's material counts too.
-    expect(screen.getByRole('button', { name: 'Розділ 1 2 кроки' })).toHaveTextContent('2 кроки')
+    const steps = screen.getByRole('button', { name: 'Розділ 1 2 кроки' })
+    expect(steps).toHaveTextContent('2 кроки')
+    // On a phone: 44 px, for a finger.
+    expect(steps).toHaveClass('max-lg:min-h-11')
   })
 
   it('the materials of a lesson are folded until asked for; each leads to its step', async () => {

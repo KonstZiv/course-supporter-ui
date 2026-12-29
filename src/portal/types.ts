@@ -85,9 +85,20 @@ export interface PortalCourseListItem {
   title: string
 }
 
+// The rule that decided a verdict, as the review recorded it. A work scored
+// above ``threshold`` may still not pass: ``required_unmet`` says that is
+// because of what its author made mandatory.
+export interface PortalPassRule {
+  threshold: number
+  required_unmet: boolean
+}
+
 export interface PortalVerdict {
   passed: boolean
   correctness: string
+  // Null for a test and for a review from before the rule was recorded; absent
+  // from an older backend. The number is never guessed here.
+  pass_rule?: PortalPassRule | null
 }
 
 export interface PortalAttemptResult {

@@ -26,6 +26,12 @@ export function purposeOf(
   return READ_OR_WATCHED.find((source) => source === item.source_type) ?? 'material'
 }
 
+/** Whether the student answers this step with work of their own, sent as a file. */
+export function takesWork(item: Pick<PortalMaterialItem, 'kind' | 'task_type' | 'source_type'>): boolean {
+  const purpose = purposeOf(item)
+  return purpose === 'homework' || purpose === 'project'
+}
+
 export const PURPOSE_KEY: Record<Purpose, MessageKey> = {
   video: 'portal.lesson.purpose.video',
   audio: 'portal.lesson.purpose.audio',

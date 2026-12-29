@@ -211,6 +211,9 @@ export function RemarkThreads({
     }
   }, [submissionId, remarkItems.length])
 
+  // Nothing to show yet, but the page is not whole either (`usePlace`).
+  if (remarkItems.length > 0 && loading) return <div data-absent hidden />
+
   // If there are no remarks with item_id, or request failed, render nothing
   if (remarkItems.length === 0 || hasError || loading || !threadsData) {
     return null

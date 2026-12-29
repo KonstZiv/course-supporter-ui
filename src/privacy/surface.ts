@@ -24,9 +24,9 @@ export const STORAGE_KEYS = {
   panelLanguage: 'cs_panel_language',
   /**
    * Portal, `sessionStorage`: where the student was on the course and lesson
-   * pages — by the entry of the tab's history, pixels scrolled and the slide; and
-   * the ids of the sections unfolded or folded. Gone with the tab and with the
-   * session.
+   * pages — by the entry of the tab's history, pixels scrolled, the slide, the
+   * part of a task open and the id of the attempt shown; and the ids of the
+   * sections unfolded or folded. Never sent; gone with the tab and the session.
    */
   portalPlaces: 'cs_portal_places',
 } as const

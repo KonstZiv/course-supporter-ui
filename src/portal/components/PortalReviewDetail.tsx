@@ -240,7 +240,14 @@ function ReviewTouch({
 // Layer 1 declines by returning null rather than answering generically, which
 // is what keeps mismatch and stage2_rejected on their better status phrases.
 // The backend's error_message is read at no layer — it is not on the contract.
-export function PortalReviewDetail({ row }: { row: PortalSubmissionListItem }) {
+export function PortalReviewDetail({
+  row,
+  withScore = true,
+}: {
+  row: PortalSubmissionListItem
+  // False where the outcome already stands over the review (``AttemptResult``).
+  withScore?: boolean
+}) {
   const { id: submissionId, presentation } = row
   const reviewed = isReviewed(presentation.state)
   const [detail, setDetail] = useState<PortalSubmissionDetail | null>(null)
@@ -303,7 +310,7 @@ export function PortalReviewDetail({ row }: { row: PortalSubmissionListItem }) {
       <div className="space-y-3">
         <RecoveredEncodingBlock encoding={row.recovered_encoding} />
         <NotOpenedBlock entries={row.not_opened} />
-        <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
+        <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
           {t('portal.review.loadFailed')}
         </div>
       </div>
@@ -314,7 +321,7 @@ export function PortalReviewDetail({ row }: { row: PortalSubmissionListItem }) {
       <div className="space-y-3">
         <RecoveredEncodingBlock encoding={row.recovered_encoding} />
         <NotOpenedBlock entries={row.not_opened} />
-        <div className="flex items-center gap-2 text-ink-muted text-sm py-3">
+        <div data-absent className="flex items-center gap-2 text-ink-muted text-sm py-3">
           <Loader2 size={16} className="animate-spin" />
           {t('portal.review.loading')}
         </div>
@@ -327,7 +334,7 @@ export function PortalReviewDetail({ row }: { row: PortalSubmissionListItem }) {
     <div className="space-y-3">
       <RecoveredEncodingBlock encoding={row.recovered_encoding} />
       <NotOpenedBlock entries={row.not_opened} />
-      {detail.score !== null && (
+      {withScore && detail.score !== null && (
         <div className="flex items-center gap-2 text-sm">
           <span className="font-medium text-ink">{detail.score}/100</span>
           <span

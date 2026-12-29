@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   submissionPolicy: vi.fn(),
   estimateTask: vi.fn(),
   submissions: vi.fn(),
+  submission: vi.fn(),
   billingTerms: vi.fn(),
   billingConsent: vi.fn(),
   billingCheckout: vi.fn(),
@@ -329,7 +330,7 @@ describe('the portal in English shows no Cyrillic', () => {
   it('a lesson page on an assignment', async () => {
     signIn()
     renderAt(`/${T}/courses/r/lessons/n1/t1`)
-    await screen.findByRole('heading', { name: 'Submit your solution' })
+    await screen.findByRole('heading', { name: 'Submit your work' })
     await screen.findByRole('option', { name: 'Deutsch' })
     await screen.findByText(/Reviewing this assignment costs about/)
     expect(screen.getByText('Step 1 of 6. Homework')).toBeInTheDocument()
@@ -354,6 +355,54 @@ describe('the portal in English shows no Cyrillic', () => {
     const list = within(await screen.findByRole('dialog', { name: 'Lesson steps' }))
     expect(list.getByRole('button', { name: 'Close the list of steps' })).toBeInTheDocument()
     await expectNoCyrillic()
+  })
+
+  it.each([
+    [{ threshold: 80, required_unmet: false }, 'You need 80 to pass. Fix the remarks and submit again.'],
+    [{ threshold: 80, required_unmet: true }, 'A required part of the task is not done. Fix it and submit again.'],
+    [null, 'Fix the remarks and submit again.'],
+  ])('the parts of an assignment on a phone, its work not passed (%j)', async (pass_rule, words) => {
+    const verdict = { passed: false, correctness: 'incorrect', pass_rule }
+    const presentation = { state: 'reviewed', reason_code: null }
+    const overlay = { presentation, last: { score: 72, verdict }, best: null }
+    const documents = PART_ONE.documents.map((d) => (d.id === 't1' ? { ...d, overlay } : d))
+    api.courseMaterials.mockResolvedValue({ ...TREE, children: [{ ...PART_ONE, documents }] })
+    const row = {
+      id: 's1',
+      presentation,
+      score: 72,
+      verdict,
+      created_at: '2026-12-28T10:00:00Z',
+      original_filename: 'main.py',
+      rejection: null,
+      not_opened: [],
+      recovered_encoding: null,
+      attempt_no: 1,
+    }
+    api.submissions.mockResolvedValue([row])
+    api.submission.mockResolvedValue({
+      ...row,
+      review_markdown: 'Good start.',
+      structure: null,
+      delta: null,
+      own_feedback: null,
+    })
+    const width = window.innerWidth
+    window.innerWidth = 390
+    signIn()
+    renderAt(`/${T}/courses/r/lessons/n1/t1`)
+    await screen.findByText('Not passed yet: 72 out of 100')
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Task',
+      'Submit',
+      'Remarks',
+    ])
+    expect(screen.getByText('Submit again')).toBeInTheDocument()
+    expect(screen.getByText('Send for review')).toBeInTheDocument()
+    await screen.findByText('Good start.')
+    await expectNoCyrillic()
+    window.innerWidth = width
   })
 
   it('the first step of a course, with the hint for a newcomer', async () => {

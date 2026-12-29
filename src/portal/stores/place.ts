@@ -1,13 +1,23 @@
 import { STORAGE_KEYS } from '../../privacy/surface'
 
-// Where the student was: the place in the text and the slide of every entry of
-// this tab's history, and the sections of a course they unfolded or folded. It
-// lives in the tab's own storage — a reload and a tab the phone threw away keep
-// it, another tab and the server never see it — and goes with the session
-// (`stores/session.ts`). Where the browser keeps nothing, or what is kept cannot
-// be read, there is simply no place to come back to.
+// Where the student was: the place in the text, the slide and the part of a task
+// of every entry of this tab's history, and the sections of a course they
+// unfolded or folded. It lives in the tab's own storage — a reload and a tab the
+// phone threw away keep it, another tab and the server never see it — and goes
+// with the session (`stores/session.ts`). Where the browser keeps nothing, or
+// what is kept cannot be read, there is simply no place to come back to.
 
 const PLACES = STORAGE_KEYS.portalPlaces
+
+/** The parts of a step whose work is a file (`TaskWork`). */
+export const TASK_PARTS = ['task', 'submit', 'remarks'] as const
+export type TaskPart = (typeof TASK_PARTS)[number]
+
+/** Which part of a task is open, and the attempt whose result is; null — the newest. */
+export interface TaskView {
+  part: TaskPart
+  attempt: string | null
+}
 
 export interface Place {
   /** How far the page is scrolled, in pixels. */
@@ -16,6 +26,8 @@ export interface Place {
   slide: number
   /** Which opening of the page this is: the first entry it had in the history. */
   visit: string
+  /** On a step whose work is a file. */
+  view?: TaskView
 }
 
 interface Kept {
@@ -46,9 +58,14 @@ function write(kept: Kept): void {
 }
 
 export function placeOf(entry: string): Place | null {
-  const { y, slide, visit } = read().places[entry] ?? {}
+  const { y, slide, visit, view } = read().places[entry] ?? {}
   if (typeof y !== 'number' || y < 0) return null
-  return { y, slide: typeof slide === 'number' ? slide : 0, visit: visit ?? entry }
+  return {
+    y,
+    slide: typeof slide === 'number' ? slide : 0,
+    visit: visit ?? entry,
+    view: view && TASK_PARTS.includes(view.part) ? view : undefined,
+  }
 }
 
 export function keepPlace(entry: string, place: Place): void {

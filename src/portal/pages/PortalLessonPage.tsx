@@ -21,7 +21,7 @@ import {
   type OpenStep,
 } from '../lessons'
 import { courseAddress } from '../openCourses'
-import { PURPOSE_KEY, purposeOf } from '../purpose'
+import { PURPOSE_KEY, purposeOf, takesWork } from '../purpose'
 import type { PortalMaterialTreeNode } from '../types'
 
 /**
@@ -105,7 +105,7 @@ export function PortalLessonPage() {
   const { tenantId = '', rootId = '', nodeId = '', materialId } = useParams()
   const t = useT()
   const { tree, error } = useCourseTree(rootId)
-  const { visit, returned, slide, keepSlide } = usePlace()
+  const { visit, returned, slide, keepSlide, view, keepView } = usePlace()
 
   // The author may take a material away while its student is sending the work.
   // The tree read again no longer has it; the step stays, with the word that
@@ -181,7 +181,15 @@ export function PortalLessonPage() {
             className="mt-7 grid gap-8 lg:grid-cols-[21.25rem_minmax(0,1fr)] lg:items-start
                        max-lg:mt-5 max-lg:flex max-lg:flex-1 max-lg:flex-col"
           >
-            <div className="group/step min-w-0 lg:col-start-2 max-lg:flex max-lg:flex-1 max-lg:flex-col max-lg:gap-6">
+            <div
+              className={clsx(
+                'group/step min-w-0 lg:col-start-2 max-lg:flex max-lg:flex-1 max-lg:flex-col max-lg:gap-6',
+                // The place to submit is a column of its own; the ways on stay
+                // under the text, however tall that column is.
+                takesWork(open.step.item) &&
+                  'xl:grid xl:grid-cols-[minmax(0,1fr)_18rem] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-8',
+              )}
+            >
               {/* The key: a step opened starts anew — its form, its attempts, its video. */}
               <LessonStep
                 key={visit}
@@ -202,6 +210,8 @@ export function PortalLessonPage() {
                 returned={returned}
                 slide={slide}
                 onSlide={keepSlide}
+                view={view}
+                onView={keepView}
                 onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation
