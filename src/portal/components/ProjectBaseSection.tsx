@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Loader2, Download } from 'lucide-react'
-import { portalApi, PortalApiError } from '../api/portalClient'
+import { portalApi } from '../api/portalClient'
 import type { PortalTaskBase } from '../types'
 import { useT } from '../../i18n/LanguageContext'
 
@@ -18,13 +18,13 @@ export function ProjectBaseSection({
   base: PortalTaskBase
 }) {
   const [downloading, setDownloading] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   const t = useT()
   const ready = base.state === 'ready'
 
   const download = () => {
     if (downloading) return
-    setError('')
+    setFailed(false)
     setDownloading(true)
     portalApi
       .base(taskId)
@@ -32,19 +32,8 @@ export function ProjectBaseSection({
         // One-shot presigned URL — never cache it (it expires); open a new tab.
         window.open(d.original_url, '_blank')
       })
-      .catch((err) => {
-        // The base route's distinct 404 ("No base is available…") vs a generic
-        // access 404 ("Task not found.") both arrive as body.detail — show it.
-        const body =
-          err instanceof PortalApiError
-            ? (err.body as { detail?: unknown } | null)
-            : null
-        setError(
-          typeof body?.detail === 'string'
-            ? body.detail
-            : t('portal.base.loadFailed'),
-        )
-      })
+      // The server's own ``detail`` is an English sentence for a developer.
+      .catch(() => setFailed(true))
       .finally(() => setDownloading(false))
   }
 
@@ -71,7 +60,7 @@ export function ProjectBaseSection({
             : t('portal.base.failed')}
         </p>
       )}
-      {error && <p className="text-xs text-coral">{error}</p>}
+      {failed && <p className="text-xs text-coral">{t('portal.base.loadFailed')}</p>}
     </section>
   )
 }

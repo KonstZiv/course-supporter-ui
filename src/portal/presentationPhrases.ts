@@ -108,3 +108,8 @@ export function attemptDate(language: Language, iso: string): string {
 export function isReviewed(state: string): boolean {
   return state === 'reviewed'
 }
+
+/** Is the attempt still "under review" — is there nothing newer to say of it than that? */
+export function isUnderReview(state: string): boolean {
+  return state === 'in_progress'
+}

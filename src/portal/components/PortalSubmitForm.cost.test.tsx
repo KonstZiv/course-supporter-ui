@@ -263,7 +263,7 @@ describe('table 5.1 — what the student sees before sending', () => {
     expect(line.closest('.bg-sun-pale')).not.toBeNull()
     expect(submitBtn()).toBeNull()
     expect(
-      screen.getByText('Обраний файл лишається тут: після купівлі поверніться на цю вкладку.'),
+      screen.getByText('Усе, що ви вибрали, лишиться тут. Після поповнення юнітів просто поверніться на цю вкладку.'),
     ).toBeInTheDocument()
   })
 
@@ -437,7 +437,7 @@ describe('5.2 — the not-enough panel and the way back after buying', () => {
       ),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Обраний файл лишається тут: після купівлі поверніться на цю вкладку.'),
+      screen.getByText('Усе, що ви вибрали, лишиться тут. Після поповнення юнітів просто поверніться на цю вкладку.'),
     ).toBeInTheDocument()
     expect(submitBtn()).toBeNull()
     expect(mockedSubmit).toHaveBeenCalledTimes(1)
@@ -533,7 +533,7 @@ describe('Г-62 — no stale "available" card after a submission', () => {
 
     fireEvent.click(submitBtn()!)
     expect(
-      await screen.findByText('Цей файл уже подано раніше — нову спробу не створено.'),
+      await screen.findByText('Цю роботу ви вже здавали, тож нової спроби ми не створювали.'),
     ).toBeInTheDocument()
     expect(screen.getByText(/У вас доступно 500 юнітів/)).toBeInTheDocument()
     expect(container.querySelector('.bg-sun-pale')).not.toBeNull()

@@ -135,7 +135,11 @@ async function openStep(width: number, address = STEP) {
 }
 
 const text = () => screen.getByText('Відкрити / Завантажити')
-const file = () => screen.getByLabelText<HTMLInputElement>('Файл рішення')
+const file = () =>
+  screen.getByLabelText<HTMLInputElement>(
+    /^(Вибрати файли|Додати ще файл|Вибрати архів|Вибрати інший архів)$/,
+  )
+const SENT = 'Рішення надіслано — очікує перевірки.'
 const tab = (name: string) => screen.getByRole('tab', { name })
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const row = (id: string) => screen.getByText(`${id}.py`, { selector: 'li *' }).closest('li')!
@@ -286,6 +290,64 @@ describe('the words of the result', () => {
   })
 })
 
+// The list of steps says "100/100 · passed" by the best attempt: the band must not
+// say "not passed yet, submit again" of a later, worse one.
+describe('the assignment has passed with another attempt', () => {
+  const NOT_PASSED = 'Цю спробу не зараховано: 72 зі 100.'
+  const REASSURED =
+    "Не хвилюйтеся: завдання вже зараховано за іншою спробою, здавати ще раз не обов'язково."
+  const worse = attempt('b', 'reviewed')
+  const better = attempt('a', 'reviewed', { score: 100, verdict: PASSED })
+  const overlay = (best: PortalVerdict | null) => ({
+    presentation: worse.presentation,
+    last: { score: 72, verdict: FAILED },
+    best: best && { score: 100, verdict: best },
+  })
+  const expectReassured = () => {
+    expect(screen.getByText(NOT_PASSED)).toBeVisible()
+    expect(screen.getByText(REASSURED)).toBeVisible()
+    expect(screen.queryByText(/Ще не зараховано|й здайте ще раз/)).toBeNull()
+    expect(screen.getByText(NOT_PASSED).parentElement).toHaveClass('bg-amber-pale')
+  }
+
+  it('the last one is worse', async () => {
+    given([worse, better])
+    await openStep(THREE)
+    await review('b')
+    expectReassured()
+    fireEvent.click(within(row('a')).getByRole('button'))
+    expect(await screen.findByText('Зараховано: 100 зі 100')).toBeVisible()
+    expect(screen.queryByText(REASSURED)).toBeNull()
+  })
+
+  it('an old one is opened', async () => {
+    given([better, worse])
+    await openStep(THREE)
+    await review('a')
+    fireEvent.click(within(row('b')).getByRole('button'))
+    await review('b')
+    expectReassured()
+  })
+
+  it('the list has not come yet: the tree knows', async () => {
+    given([worse, better], { overlay: overlay(PASSED) })
+    api.submissions.mockReturnValue(new Promise(() => undefined))
+    await openStep(THREE)
+    expectReassured()
+  })
+
+  it.each([
+    ['none has', FAILED],
+    ['nothing is known of a better one', null],
+  ])('%s: as it was', async (_, best) => {
+    given([worse, attempt('c', 'reviewed')], { overlay: overlay(best) })
+    await openStep(THREE)
+    await review('b')
+    expect(screen.getByText('Ще не зараховано: 72 зі 100')).toBeVisible()
+    expect(screen.queryByText(REASSURED)).toBeNull()
+  })
+})
+
 describe('going between the parts', () => {
   const REVIEWED = [attempt('a', 'reviewed')]
 
@@ -296,8 +358,7 @@ describe('going between the parts', () => {
     fireEvent.change(screen.getByLabelText('Мова рецензії'), { target: { value: 'eng' } })
   }
   const expectFilledIn = () => {
-    expect(file()).toBeVisible()
-    expect(file().files?.[0]?.name).toBe('main.py')
+    expect(screen.getByRole('button', { name: 'Прибрати main.py' })).toBeVisible()
     expect(screen.getByLabelText('Коментар')).toHaveValue('мій коментар')
     expect(screen.getByLabelText('Мова рецензії')).toHaveValue('eng')
     expect(button('Надіслати на перевірку')).toBeEnabled()
@@ -425,7 +486,7 @@ describe('an earlier attempt', () => {
     fireEvent.click(within(row('first')).getByRole('button'))
     const shown = await review('first')
     expect(row('first')).not.toContainElement(shown)
-    expect(screen.getByText('Ще не зараховано: 72 зі 100')).toBeVisible()
+    expect(screen.getByText('Цю спробу не зараховано: 72 зі 100.')).toBeVisible()
     expect(screen.queryByText('Рецензія на second')).toBeNull()
     expect(current()).toEqual([within(row('first')).getByRole('button')])
     // The task's text on screen: no attempt is open.
@@ -520,6 +581,26 @@ describe('the review comes', () => {
       await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
     })
 
+    it.each([
+      ['three columns', THREE],
+      ['a phone', PHONE],
+    ])('%s, the task already being read: it stays, and the button or the tab leads to the result', async (_, width) => {
+      cameMeanwhile()
+      let answer!: (rows: PortalSubmissionListItem[]) => void
+      api.submissions.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      await openStep(width)
+      const scrolled = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(300)
+      await act(async () => answer([attempt('a', 'reviewed')]))
+      expect(text()).toBeVisible()
+      expect(await screen.findByText('Рецензія на a')).not.toBeVisible()
+      // The list of steps learns of it all the same.
+      await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+      expect(text()).toBeVisible()
+      scrolled.mockRestore()
+      fireEvent.click(width === PHONE ? tab('Зауваження') : button('Зауваження'))
+      expect(await review('a')).toBeVisible()
+    })
+
     it('a student who has already gone to the form stays there', async () => {
       cameMeanwhile()
       let answer!: (rows: PortalSubmissionListItem[]) => void
@@ -580,17 +661,74 @@ describe('work sent', () => {
     expect(api.submission).toHaveBeenCalledTimes(1)
   })
 
-  it('on a phone: the same tab; the remarks are then of the work just sent', async () => {
+  it.each([['Завдання'], ['Здати'], ['Зауваження']])(
+    'on a phone, accepted while «%s» is open: the form says so; the remarks are then of this work',
+    async (open) => {
     given([attempt('a', 'reviewed')])
     await openStep(PHONE)
     await review('a')
     fireEvent.click(tab('Здати'))
+    let accept!: () => void
+    api.submitTask.mockReturnValue(
+      new Promise((resolve) => {
+        accept = () => resolve({ submission_id: 'new', status: 'received', duplicate: false })
+      }),
+    )
     await send()
+    fireEvent.click(tab(open))
+    await waitFor(() => expect(api.submitTask).toHaveBeenCalled())
+    await act(async () => accept())
     await waitFor(() => expect(row('new')).toBeVisible())
     expect(tab('Здати')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText(SENT)).toBeVisible()
     fireEvent.click(tab('Зауваження'))
     expect(screen.getByText(/Рецензія зʼявиться/)).toBeVisible()
     expect(screen.queryByText('Рецензія на a')).toBeNull()
+    },
+  )
+
+  describe('the word that it is sent', () => {
+    const reload = async (rows: PortalSubmissionListItem[]) => {
+      given(rows)
+      fireEvent.click(button('Оновити список спроб'))
+      await act(async () => {})
+    }
+    async function sentAndListed() {
+      given([])
+      await openStep(THREE)
+      await noAttempts()
+      fireEvent.change(file(), { target: { files: [new File(['print()'], 'main.py')] } })
+      given([attempt('new', 'in_progress')])
+      fireEvent.click(button('Надіслати на перевірку'))
+      await waitFor(() => expect(row('new')).toBeVisible())
+    }
+
+    it('stays while the work is under review', async () => {
+      const below = { top: 744, bottom: 788 } as DOMRect
+      const place = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(below)
+      await sentAndListed()
+      place.mockRestore()
+      expect(screen.getByText(SENT)).toBeVisible()
+      const { contexts } = vi.mocked(Element.prototype.scrollIntoView).mock
+      expect(contexts.map((e) => (e as Element).textContent)).toContain(SENT)
+      await reload([attempt('new', 'in_progress')])
+      expect(screen.getByText(SENT)).toBeVisible()
+    })
+
+    it.each<PortalPresentationState>(['reviewed', 'not_opened', 'not_an_attempt', 'awaiting_funds'])(
+      'goes once the work is %s',
+      async (state) => {
+        await sentAndListed()
+        await reload([attempt('new', state)])
+        await waitFor(() => expect(screen.queryByText(SENT)).toBeNull())
+      },
+    )
+
+    it('goes when a new file is chosen', async () => {
+      await sentAndListed()
+      fireEvent.change(file(), { target: { files: [new File(['x'], 'main.py')] } })
+      expect(screen.queryByText(SENT)).toBeNull()
+    })
   })
 
   it('a review of an earlier work that came meanwhile does not take the task away', async () => {
@@ -635,7 +773,7 @@ describe('work sent', () => {
     [
       'the same work was sent before',
       () => Promise.resolve({ submission_id: 'a', status: 'received', duplicate: true }),
-      /уже подано раніше/,
+      /Цю роботу ви вже здавали/,
     ],
   ])('on a phone, %s while another tab is open: the form comes back and says so', async (_, answer, words) => {
     given([])
@@ -646,11 +784,11 @@ describe('work sent', () => {
     api.submitTask.mockReturnValue(new Promise<void>((resolve) => (settle = resolve)).then(answer))
     fireEvent.click(button('Надіслати на перевірку'))
     fireEvent.click(tab('Завдання'))
-    expect(text()).toBeVisible()
+    await waitFor(() => expect(text()).toBeVisible())
     await act(async () => settle())
     expect(tab('Здати')).toHaveAttribute('aria-selected', 'true')
     expect(within(file().closest('form')!).getByText(words)).toBeVisible()
-    expect(file().files?.[0]?.name).toBe('main.py')
+    expect(screen.getByRole('button', { name: 'Прибрати main.py' })).toBeVisible()
   })
 
   it('the word that it is sent stands by the form', async () => {
@@ -661,7 +799,7 @@ describe('work sent', () => {
     fireEvent.change(file(), { target: { files: [new File(['print()'], 'main.py')] } })
     api.submissions.mockReturnValue(new Promise(() => undefined))
     fireEvent.click(button('Надіслати на перевірку'))
-    const word = await screen.findByText('Рішення надіслано — очікує перевірки.')
+    const word = await screen.findByText(SENT)
     expect(word.closest('form')).toContainElement(file())
     expect(text()).toBeVisible()
   })

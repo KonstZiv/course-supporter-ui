@@ -93,13 +93,13 @@ const me = (over: Partial<PortalMe> = {}): PortalMe => ({
   ...over,
 })
 
-function renderForm(listedIds: string[] = [], courseLanguage: string | null = 'ukr') {
+function renderForm(settledIds: string[] = [], courseLanguage: string | null = 'ukr') {
   const onSubmitted = vi.fn()
   const view = render(
     <PortalTestForm
       taskId="task-1"
       courseLanguage={courseLanguage}
-      listedIds={listedIds}
+      settledIds={settledIds}
       onSubmitted={onSubmitted}
     />,
   )
@@ -108,7 +108,7 @@ function renderForm(listedIds: string[] = [], courseLanguage: string | null = 'u
       <PortalTestForm
         taskId="task-1"
         courseLanguage={courseLanguage}
-        listedIds={ids}
+        settledIds={ids}
         onSubmitted={onSubmitted}
       />,
     )

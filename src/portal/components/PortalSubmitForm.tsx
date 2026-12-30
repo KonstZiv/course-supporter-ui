@@ -1,23 +1,30 @@
 import { useEffect, useId, useState } from 'react'
 import { Loader2, Upload, CheckCircle2, Info, AlertCircle } from 'lucide-react'
 import { clsx } from 'clsx'
-import { portalApi, PortalApiError, unitsShortfall } from '../api/portalClient'
+import { portalApi, PortalApiError, refusedFiles, unitsShortfall } from '../api/portalClient'
 import type {
   PortalLanguageEntry,
+  PortalNotOpened,
   PortalTaskBase,
   SubmissionPolicyEntry,
 } from '../types'
 import { getPortalLanguages } from '../languages'
-import { defaultReviewLanguage } from '../reviewLanguage'
+import { reveal } from '../reveal'
+import { reviewLanguageOf } from '../reviewLanguage'
 import { iso3Of } from '../../i18n/languages'
 import { formatFileSize } from '../rejectionReasons'
 import { getSubmissionPolicy, policyFor } from '../submissionPolicy'
 import { submitErrorMessage } from '../submissionCodes'
 import { formatCount, noteLength, STUDENT_NOTE_MAX_CHARS } from '../studentNote'
-import { costView } from '../reviewCost'
+import { costView, type CostView } from '../reviewCost'
+import { UnreadableFiles, workOf } from '../work'
+import { useDraft } from '../hooks/useDraft'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
+import { useWork } from '../hooks/useWork'
 import { CostCard, UnitsShortPanel } from './billing/UnitsCost'
+import { RefusedFiles } from './RefusedFiles'
+import { WorkFiles } from './WorkFiles'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 
 type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
@@ -39,12 +46,19 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
 // says it (``reviewCost``). When the units are short, a panel stands in place
 // of the button, the file stays chosen, and the form looks at the units until
 // they are enough. While charging is off, nothing of it shows.
+//
+// Homework is one or several files, a project one archive (``WorkFiles``); the
+// price is asked for exactly what would be sent (``useWork``). Before sending the
+// files are read again: a file corrected after the price goes as it is by then,
+// and the price is not asked again. The comment and the review language outlive a
+// reload (``useDraft``). A test answered with a file has none of this: its form is
+// the browser's own field, as it was.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
   courseLanguage = null,
   base = null,
-  listedIds = [],
+  settledIds = [],
   attempted,
   onSubmitted,
   onNotSent,
@@ -61,10 +75,9 @@ export function PortalSubmitForm({
   // KD18 P5: the active base descriptor for a project task (null for a
   // non-project task or a base-less project). Drives the auto-echo + D5 gating.
   base?: PortalTaskBase | null
-  // Ids the attempts list below has loaded. The "sent" notice lives until the
-  // attempt it announces is visible there, and not a moment longer — see the
-  // effect below.
-  listedIds?: string[]
+  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // the attempt it announces is one of them — see the effect below.
+  settledIds?: string[]
   // Whether the student has sent work for this task before: the form is then
   // "submit again". Not given for a test answered with a file, whose form keeps
   // the words it had.
@@ -74,20 +87,24 @@ export function PortalSubmitForm({
   // may be out of sight by then (``TaskWork`` hides it behind a tab).
   onNotSent?: () => void
 }) {
-  const [file, setFile] = useState<File | null>(null)
-  const [note, setNote] = useState('')
+  const isTest = attempted === undefined
+  const draft = useDraft(isTest ? null : taskId)
+  const [begun] = useState(draft.begun)
+  const [note, setNote] = useState(begun.note ?? '')
   const [state, setState] = useState<SubmitState>('idle')
   const [message, setMessage] = useState('')
+  // The files a refusal named; shown under ``message``.
+  const [refused, setRefused] = useState<PortalNotOpened[]>([])
   // Empty string is the "course language" option — the absence of a choice,
   // not a choice of nothing. It is never sent (the server reads a blank form
   // value as "not given" anyway, but sending it would still be noise).
-  // The review language the student picked in the field; until then the
-  // field opens on the default (``defaultReviewLanguage``).
-  const [chosenLanguage, setChosenLanguage] = useState<string | null>(null)
+  // The review language the student picked in the field, now or before a reload;
+  // else the field opens on the default (``reviewLanguageOf``).
+  const [chosenLanguage, setChosenLanguage] = useState<string | null>(begun.language ?? null)
   const [languages, setLanguages] = useState<PortalLanguageEntry[]>([])
   const [policy, setPolicy] = useState<SubmissionPolicyEntry | null>(null)
   // The attempt this form announced and is still announcing. Cleared when the
-  // list below shows it — at which point the notice has nothing left to say.
+  // list below has news of it — the notice has nothing left to say then.
   const [sentId, setSentId] = useState<string | null>(null)
   // Remounts the file input so a cleared field really is empty, and so picking
   // the SAME file again still fires a change event.
@@ -100,8 +117,14 @@ export function PortalSubmitForm({
   // The reader's language — not the review's (``language`` above).
   const uiLanguage = useLanguage()
   const t = useT()
-  const language =
-    chosenLanguage ?? defaultReviewLanguage(iso3Of(uiLanguage), courseLanguage, languages)
+  // The task's own kind until the policy has come, or if it does not.
+  const single = policy?.archive_only ?? taskType === 'project'
+  const { files, setFiles, problemOf, together, unfit, setUnreadable, work } = useWork(
+    policy,
+    single,
+    !isTest,
+  )
+  const language = reviewLanguageOf(chosenLanguage, iso3Of(uiLanguage), courseLanguage, languages)
   // Every option now sends the code it names. "Мовою курсу" used to send
   // nothing, which made the server fall back — to the student's STORED
   // preference first, so a student whose last review was in English got
@@ -109,8 +132,11 @@ export function PortalSubmitForm({
   // 2026-09-04 on a ukr course. The absence of a choice is no longer the way
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
-  const estimate = useReviewEstimate(taskId, file, responseLanguage)
-  const cost = costView(uiLanguage, estimate.outcome, estimate.last)
+  const estimate = useReviewEstimate(taskId, work, responseLanguage)
+  // Files that cannot be sent have no price.
+  const cost: CostView = unfit
+    ? { kind: 'nothing' }
+    : costView(uiLanguage, estimate.outcome, estimate.last)
   useUnitsWait(cost.kind === 'panel' ? cost.threshold : null, estimate.askAgain)
   // The answer is on its way and charging is known to be on: no sending yet.
   const costGated = cost.kind === 'line' && cost.gated
@@ -161,31 +187,35 @@ export function PortalSubmitForm({
   const noteTooLong = noteChars > STUDENT_NOTE_MAX_CHARS
   const noteCounterId = useId()
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const next = e.target.files?.[0] ?? null
-    setFile(next)
-    if (next !== null) setSentAwaitingFile(false)
-    setState('idle')
-    setMessage('')
+  const say = (next: SubmitState, words = '', about: PortalNotOpened[] = []) => {
+    setState(next)
+    setMessage(words)
+    setRefused(about)
+  }
+
+  const handleFiles = (next: File[]) => {
+    setFiles(next)
+    if (next.length > 0) setSentAwaitingFile(false)
+    say('idle')
     setSentId(null)
   }
 
-  // The notice "Рішення надіслано — очікує перевірки" answers a question the
-  // attempts list answers better the moment it can: it shows the attempt with
-  // its real status. Two answers to one question, one of them frozen at the
-  // instant of sending, is how a student ends up reading "очікує перевірки"
-  // beside a finished review. So the notice retires when the list adopts it.
+  // The notice "Рішення надіслано — очікує перевірки" is true while the attempt
+  // is under review, and on a phone it is all the student sees of it: the list
+  // is below the screen. Once the list has news of the attempt, a word frozen at
+  // the instant of sending would stand beside a finished review.
   useEffect(() => {
-    if (sentId !== null && listedIds.includes(sentId)) {
+    if (sentId !== null && settledIds.includes(sentId)) {
       setSentId(null)
       setState('idle')
       setMessage('')
     }
-  }, [sentId, listedIds])
+  }, [sentId, settledIds])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!file || state === 'submitting') return // corrective 4: lock — no double POST
+    // corrective 4: lock — no double POST
+    if (files.length === 0 || unfit || state === 'submitting') return
     if (noteTooLong) return // the button is off too; this holds an Enter submit
     if (costGated || cost.kind === 'panel') return // no button; this holds an Enter submit
     // Client size preflight (corrective 2); the server re-checks (422). The
@@ -193,18 +223,15 @@ export function PortalSubmitForm({
     // assignment kind — a project is allowed ten times what a single file is,
     // and the old literal refused it before the request was ever made. No
     // policy (not loaded, unknown kind) → no preflight, and the server
-    // answers.
-    if (policy !== null && file.size > policy.max_bytes) {
-      setState('error')
-      setMessage(
-        t('portal.submit.fileTooLarge', { max: formatFileSize(uiLanguage, policy.max_bytes) }),
-      )
+    // answers. (Here for a test; other work is ``unfit`` by now.)
+    if (policy !== null && files[0]!.size > policy.max_bytes) {
+      const max = formatFileSize(uiLanguage, policy.max_bytes)
+      say('error', t('portal.submit.fileTooLarge', { max }))
       return
     }
-    setState('submitting')
-    setMessage('')
+    say('submitting')
+    const settleDraft = draft.send()
     const fd = new FormData()
-    fd.append('file', file)
     if (responseLanguage) fd.append('response_language', responseLanguage)
     if (note.trim()) fd.append('student_note', note.trim())
     // Auto-echo the base snapshot_hash from the descriptor (KD18 P5) — sent ONLY
@@ -212,40 +239,47 @@ export function PortalSubmitForm({
     // student never sees or types it; base === null → no echo (all-new delta).
     if (base?.snapshot_hash) fd.append('base_snapshot_hash', base.snapshot_hash)
     try {
+      fd.append('file', isTest ? files[0]! : await workOf(files))
       const res = await portalApi.submitTask(taskId, fd)
       if (res.duplicate) {
         // corrective 1: neutral, NOT an error; no new attempt → no re-fetch.
-        setState('duplicate')
-        setMessage(t('portal.submit.duplicate'))
+        settleDraft(false)
+        say('duplicate', t('portal.submit.duplicate'))
         onNotSent?.()
       } else {
-        setState('success')
-        setMessage(t('portal.submit.sent'))
+        say('success', t('portal.submit.sent'))
         setSentAwaitingFile(true)
         // The work is sent; the form is not a record of it. Leaving the file,
         // the note and an enabled button behind invites a second identical
         // submission that only the server's hash check refuses.
-        setFile(null)
-        setNote('')
+        setFiles([])
+        setNote((now) => (now === note ? '' : now)) // not what is written since
+        settleDraft(true)
         setPickerKey((k) => k + 1)
         setSentId(res.submission_id)
         onSubmitted(res.submission_id) // re-fetch the tree → overlay none→pending
       }
     } catch (err) {
+      settleDraft(false)
+      if (err instanceof UnreadableFiles) {
+        // Said under each of them.
+        setUnreadable(err.files)
+        say('idle')
+        onNotSent?.()
+        return
+      }
       if (err instanceof PortalApiError && err.status === 401) return // centralised
       // The server's safeguard: the units are short after all. The same panel,
       // with the server's numbers; the file stays, and nothing is sent again
       // until the student presses the button.
       const shortfall = unitsShortfall(err)
       if (shortfall !== null) {
-        setState('idle')
-        setMessage('')
+        say('idle')
         estimate.refused(shortfall)
         onNotSent?.()
         return
       }
-      setState('error')
-      setMessage(submitErrorMessage(uiLanguage, err))
+      say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
       onNotSent?.()
     }
   }
@@ -281,31 +315,46 @@ export function PortalSubmitForm({
     <form onSubmit={handleSubmit} className="space-y-3">
       <h3 className="font-display text-lg text-ink">
         {t(
-          attempted === undefined
+          isTest
             ? 'portal.submit.title'
             : attempted
               ? 'portal.work.submitAgain'
               : 'portal.work.submit',
         )}
       </h3>
-      <input
-        key={pickerKey}
-        type="file"
-        accept={policy?.accept.join(',')}
-        onChange={handleFile}
-        aria-label={t('portal.submit.fileLabel')}
-        className="block w-full text-sm text-ink-light file:mr-3 file:rounded-lg
-                   file:border-0 file:bg-canvas-dark file:px-3 file:py-1.5
-                   file:text-ink file:cursor-pointer max-lg:file:py-3"
-      />
+      {isTest ? (
+        <input
+          key={pickerKey}
+          type="file"
+          accept={policy?.accept.join(',')}
+          onChange={(e) => handleFiles([...(e.target.files ?? [])].slice(0, 1))}
+          aria-label={t('portal.submit.fileLabel')}
+          className="block w-full text-sm text-ink-light file:mr-3 file:rounded-lg
+                     file:border-0 file:bg-canvas-dark file:px-3 file:py-1.5
+                     file:text-ink file:cursor-pointer max-lg:file:py-3"
+        />
+      ) : (
+        <WorkFiles
+          files={files}
+          onChange={handleFiles}
+          single={single}
+          accept={policy?.accept.join(',')}
+          locked={state === 'submitting'}
+          problemOf={problemOf}
+          together={together}
+        />
+      )}
       <label className="block">
         <span className="block text-sm font-medium text-ink mb-1.5">
           {t('portal.submit.reviewLanguage')}
         </span>
         <select
           value={language}
-          onChange={(e) => setChosenLanguage(e.target.value)}
-          className={clsx('input', attempted !== undefined && 'xl:px-2.5')}
+          onChange={(e) => {
+            setChosenLanguage(e.target.value)
+            draft.keep({ language: e.target.value })
+          }}
+          className={clsx('input', !isTest && 'xl:px-2.5')}
         >
           {/* Hidden when the root carries no language — a CHECK forbids it,
               so this is a malformed root rather than a state to design for,
@@ -327,7 +376,10 @@ export function PortalSubmitForm({
       <div>
         <textarea
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => {
+            setNote(e.target.value)
+            draft.keep({ note: e.target.value })
+          }}
           placeholder={t('portal.submit.notePlaceholder')}
           aria-label={t('portal.submit.noteLabel')}
           aria-describedby={noteCounterId}
@@ -355,26 +407,40 @@ export function PortalSubmitForm({
         {cost.kind === 'refusal' && cost.text !== message && (
           <div className="flex items-start gap-2 p-3 rounded-xl text-sm bg-coral-pale text-coral">
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
-            {cost.text}
+            <div className="min-w-0">
+              {cost.text}
+              <RefusedFiles files={cost.files} said={cost.text} />
+            </div>
           </div>
         )}
         {cost.kind === 'card' && !sentAwaitingFile && (
           <CostCard text={cost.text} nowEnough={cost.nowEnough} />
         )}
       </div>
-      {message && (
-        <div className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}>
-          <Icon size={16} className="shrink-0 mt-0.5" />
-          {message}
-        </div>
-      )}
+      <div aria-live="polite" className="empty:hidden">
+        {message && (
+          <div
+            ref={isTest ? undefined : reveal}
+            className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}
+          >
+            <Icon size={16} className="shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              {message}
+              <RefusedFiles files={refused} said={message} />
+            </div>
+          </div>
+        )}
+      </div>
       {cost.kind === 'panel' ? (
-        <UnitsShortPanel text={cost.text} fileChosen={file !== null} />
+        <div data-short>
+          <UnitsShortPanel text={cost.text} fileChosen={files.length > 0} />
+        </div>
       ) : (
         <button
           type="submit"
           disabled={
-            !file ||
+            files.length === 0 ||
+            unfit ||
             state === 'submitting' ||
             state === 'duplicate' ||
             baseNotReady ||
@@ -382,14 +448,14 @@ export function PortalSubmitForm({
             costGated
           }
           title={baseNotReady ? t('portal.submit.baseNotReadyTitle') : undefined}
-          className={clsx('btn-primary', attempted !== undefined && 'xl:w-full xl:px-3')}
+          className={clsx('btn-primary', !isTest && 'xl:w-full xl:px-3')}
         >
           {state === 'submitting' ? (
             <Loader2 size={18} className="animate-spin" />
           ) : (
             <>
               <Upload size={16} />
-              {t(attempted === undefined ? 'portal.submit.send' : 'portal.work.send')}
+              {t(isTest ? 'portal.submit.send' : 'portal.work.send')}
             </>
           )}
         </button>

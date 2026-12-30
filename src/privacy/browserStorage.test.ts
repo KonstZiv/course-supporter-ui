@@ -18,6 +18,7 @@ const EXPECTED_KEYS = {
   portalLanguage: 'cs_ui_language',
   panelLanguage: 'cs_panel_language',
   portalPlaces: 'cs_portal_places',
+  portalDrafts: 'cs_portal_drafts',
 }
 const EXPECTED_MODULES = [
   'src/stores/auth.ts',
@@ -26,7 +27,7 @@ const EXPECTED_MODULES = [
   'src/portal/stores/language.ts',
   'src/stores/panelLanguage.ts',
 ]
-const EXPECTED_TAB_MODULES = ['src/portal/stores/place.ts']
+const EXPECTED_TAB_MODULES = ['src/portal/stores/place.ts', 'src/portal/stores/draft.ts']
 
 // Source as the bundler sees it — tests excluded — and surface.ts itself.
 const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {

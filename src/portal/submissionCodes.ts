@@ -43,9 +43,10 @@
 
 import type { Language } from '../i18n/languages'
 import { translate, type MessageKey } from '../i18n/translate'
-import { doorRefusal, PortalApiError } from './api/portalClient'
-import { articlePhrase, reasonArticle, UNKNOWN_REASON } from './rejectionReasons'
+import { doorRefusal, PortalApiError, refusedFiles } from './api/portalClient'
+import { articlePhrase, refusalArticle, UNKNOWN_REASON } from './rejectionReasons'
 import { formatCount, STUDENT_NOTE_MAX_CHARS } from './studentNote'
+import type { PortalNotOpened } from './types'
 
 const SUBMISSION_CODES: Record<string, MessageKey> = {
   ARCHIVE_ONLY: 'portal.door.archiveOnly',
@@ -76,12 +77,16 @@ const SUBMISSION_CODES: Record<string, MessageKey> = {
 
 // Resolve a door code to a uk phrase. Total: an unknown code — a future backend
 // code this interface has not learned — yields the ratified generic.
-export function submissionCodePhrase(language: Language, code: string): string {
+export function submissionCodePhrase(
+  language: Language,
+  code: string,
+  notOpened: readonly PortalNotOpened[] = [],
+): string {
   const project = SUBMISSION_CODES[code]
   if (project !== undefined) {
     return translate(language, project, { max: formatCount(STUDENT_NOTE_MAX_CHARS) })
   }
-  return articlePhrase(language, reasonArticle(code) ?? UNKNOWN_REASON)
+  return articlePhrase(language, refusalArticle(code, notOpened) ?? UNKNOWN_REASON)
 }
 
 // Curated phrase per HTTP status, for a refusal that carried no code. These
@@ -138,7 +143,7 @@ export function touchErrorMessage(language: Language, err: unknown): string {
 
 export function submitErrorMessage(language: Language, err: unknown): string {
   const refusal = doorRefusal(err)
-  if (refusal !== null) return submissionCodePhrase(language, refusal.code)
+  if (refusal !== null) return submissionCodePhrase(language, refusal.code, refusedFiles(err))
   if (err instanceof PortalApiError) {
     const phrase = STATUS_PHRASES[err.status]
     return phrase ? translate(language, phrase) : articlePhrase(language, UNKNOWN_REASON)

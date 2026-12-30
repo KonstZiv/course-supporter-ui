@@ -6,6 +6,7 @@ import '@testing-library/jest-dom/vitest'
 
 import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { forgetDrafts } from './portal/stores/draft'
 import { forgetPlaces } from './portal/stores/place'
 import { useServiceStatus } from './serviceStatus/store'
 
@@ -16,6 +17,9 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 }
+
+// Nothing scrolls either: a test that asks where to brings its own.
+Element.prototype.scrollIntoView ??= () => {}
 
 // Nor does it answer media queries. This one knows the queries by width, which
 // are all the apps ask: a test sets ``window.innerWidth`` before it renders, or
@@ -39,8 +43,9 @@ window.matchMedia ??= (query: string) => {
 // global hooks (e.g. MSW server lifecycle) belong here too.
 afterEach(() => {
   cleanup()
-  // A test is a tab of its own: a place kept by one is no business of the next.
+  // A test is a tab of its own: what one keeps in it is no business of the next.
   forgetPlaces()
+  forgetDrafts()
   useServiceStatus.setState({
     status: 'ok',
     since: null,

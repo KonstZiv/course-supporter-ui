@@ -75,7 +75,9 @@ function DeltaReceipt({ delta }: { delta: PortalDeltaReceipt }) {
 // The service vocabulary stays out: no reason codes, no separators, no layer
 // names. Each line is the file, what happened to it in a sentence, and the size
 // — because "not read" invites "how much did I lose".
-function NotOpenedBlock({ entries }: { entries: PortalNotOpened[] }) {
+//
+// ``said``: the refusal's own sentence, already over the block; not said again.
+function NotOpenedBlock({ entries, said }: { entries: PortalNotOpened[]; said?: string }) {
   const language = useLanguage()
   const t = useT()
   if (entries.length === 0) return null
@@ -84,16 +86,18 @@ function NotOpenedBlock({ entries }: { entries: PortalNotOpened[] }) {
       <p className="font-medium text-ink">{t('portal.review.notOpened.title')}</p>
       <p className="text-ink-light">{t('portal.review.notOpened.lead')}</p>
       <ul className="space-y-0.5 pt-1">
-        {entries.map((entry) => (
-          <li key={entry.path} className="text-ink-light">
-            <span className="font-medium text-ink break-all">{entry.path}</span>
-            {' — '}
-            {notOpenedPhrase(language, entry)}{' '}
-            <span className="text-ink-muted whitespace-nowrap">
-              ({formatFileSize(language, entry.size)})
-            </span>
-          </li>
-        ))}
+        {entries.map((entry) => {
+          const reason = notOpenedPhrase(language, entry)
+          return (
+            <li key={entry.path} className="text-ink-light">
+              <span className="font-medium text-ink break-all">{entry.path}</span>
+              {reason !== said && ` — ${reason}`}{' '}
+              <span className="text-ink-muted whitespace-nowrap">
+                ({formatFileSize(language, entry.size)})
+              </span>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )
@@ -284,7 +288,7 @@ export function PortalReviewDetail({
     // ``rejection`` is still consulted first: its articles know the FILE, and
     // the state cannot.
     const phrase =
-      (row.rejection && rejectionPhrase(language, row.rejection)) ??
+      (row.rejection && rejectionPhrase(language, row.rejection, row.not_opened)) ??
       presentationPhrase(language, presentation)
     return (
       <div className="space-y-3">
@@ -297,7 +301,7 @@ export function PortalReviewDetail({
           )}
         </div>
         <RecoveredEncodingBlock encoding={row.recovered_encoding} />
-        <NotOpenedBlock entries={row.not_opened} />
+        <NotOpenedBlock entries={row.not_opened} said={phrase} />
       </div>
     )
   }

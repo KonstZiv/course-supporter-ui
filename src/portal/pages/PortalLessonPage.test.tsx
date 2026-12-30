@@ -429,7 +429,7 @@ describe('a step opened', () => {
   it('starts the form of the next task empty', async () => {
     openAt(`${LESSON}/n1/t3`)
     fireEvent.change(await screen.findByLabelText('Коментар'), { target: { value: 'мій код' } })
-    fireEvent.change(screen.getByLabelText('Файл рішення'), {
+    fireEvent.change(screen.getByLabelText('Вибрати файли'), {
       target: { files: [new File(['print()'], 'a.py')] },
     })
     expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeEnabled()
@@ -480,7 +480,7 @@ describe('after a submission', () => {
 
   it('the step stays, its state in the list is new, its content is not asked for again', async () => {
     const { path } = openAt(`${LESSON}/n1/t3`)
-    fireEvent.change(await screen.findByLabelText('Файл рішення'), {
+    fireEvent.change(await screen.findByLabelText('Вибрати файли'), {
       target: { files: [new File(['print()'], 'a.py')] },
     })
     api.submitTask.mockResolvedValue({ submission_id: 's', status: 'received', duplicate: false })
@@ -513,7 +513,7 @@ describe('after a submission', () => {
     documents: FIRST_LESSON.documents.filter((d) => d.id !== id),
   })
   const pickFile = async () =>
-    fireEvent.change(await screen.findByLabelText('Файл рішення'), {
+    fireEvent.change(await screen.findByLabelText('Вибрати файли'), {
       target: { files: [new File(['print()'], 'a.py')] },
     })
 

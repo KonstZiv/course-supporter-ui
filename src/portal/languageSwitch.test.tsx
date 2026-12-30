@@ -279,10 +279,10 @@ describe('signed in', () => {
     renderAt(`/${T}/courses/r`)
     fireEvent.click(await screen.findByText('Task one'))
     const file = new File(['print()'], 'solution.py', { type: 'text/plain' })
-    fireEvent.change(await screen.findByLabelText('Файл рішення'), { target: { files: [file] } })
+    fireEvent.change(await screen.findByLabelText('Вибрати файли'), { target: { files: [file] } })
     pressEnglish()
-    const picker = (await screen.findByLabelText('Solution file')) as HTMLInputElement
-    expect(picker.files?.[0]?.name).toBe('solution.py')
+    expect(await screen.findByLabelText('Add another file')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove solution.py' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send for review' })).toBeEnabled()
   })
 })

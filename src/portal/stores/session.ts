@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { STORAGE_KEYS } from '../../privacy/surface'
+import { forgetDrafts } from './draft'
 import { forgetPlaces } from './place'
 
 // Portal student session store (Phase 6 / T4b, ratify Q5). Mirrors the
@@ -57,6 +58,7 @@ export const usePortalSession = create<PortalSessionState>((set) => ({
     localStorage.removeItem(STUDENT_KEY)
     localStorage.removeItem(NAME_KEY)
     forgetPlaces()
+    forgetDrafts()
     set({ token: null, tenantId: null, studentId: null, displayName: null })
   },
 }))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { doorRefusal, portalApi, PortalApiError } from '../api/portalClient'
+import { doorRefusal, portalApi, PortalApiError, refusedFiles } from '../api/portalClient'
 import { useLanguage } from '../../i18n/LanguageContext'
 import type { Language } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
@@ -10,7 +10,7 @@ function failureOf(language: Language, err: unknown): EstimateOutcome {
   if (err instanceof PortalApiError && err.status === 401) return { status: 'silent' }
   // The doors refuse the file: the words the submission would get.
   if (err instanceof PortalApiError && err.status === 422 && doorRefusal(err) !== null) {
-    return { status: 'refused', message: submitErrorMessage(language, err) }
+    return { status: 'refused', message: submitErrorMessage(language, err), files: refusedFiles(err) }
   }
   return { status: 'failed' }
 }
@@ -25,8 +25,10 @@ interface EstimateState {
 /**
  * The price of a review of ``taskId`` before it is sent: asked when the form
  * opens (no file) and whenever the chosen file or review language changes
- * (that file and language; no file again when it is removed). Only the answer
- * to the LAST request counts — an older one that arrives later is dropped.
+ * (that file and language; no file again when it is removed). While ``file`` is
+ * undefined — it is not ready, or cannot be sent — nothing is asked, and there is
+ * no price. Only the answer to the LAST request counts — an older one that
+ * arrives later is dropped.
  *
  * ``askAgain`` asks once more with the same file and language, once the units
  * the panel waited for have come; ``refused`` takes the server's 402 in place
@@ -34,7 +36,7 @@ interface EstimateState {
  */
 export function useReviewEstimate(
   taskId: string,
-  file: File | null,
+  file: File | null | undefined,
   responseLanguage: string | null,
 ) {
   const [state, setState] = useState<EstimateState>({
@@ -46,9 +48,10 @@ export function useReviewEstimate(
   const language = useLanguage()
 
   const ask = useCallback(
-    (sent: File | null, sentLanguage: string | null, afterWait: boolean) => {
+    (sent: File | null | undefined, sentLanguage: string | null, afterWait: boolean) => {
       const asked = ++latest.current
       setState((s) => ({ ...s, outcome: { status: 'pending' } }))
+      if (sent === undefined) return
       portalApi.estimateTask(taskId, sent, sentLanguage).then(
         (estimate) => {
           if (asked !== latest.current) return

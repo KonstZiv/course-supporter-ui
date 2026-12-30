@@ -5,7 +5,8 @@ import { Loader2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalSubmissionListItem } from '../types'
 import { usePhone } from '../hooks/usePhone'
-import { isReviewed } from '../presentationPhrases'
+import { isReviewed, isUnderReview } from '../presentationPhrases'
+import { reveal } from '../reveal'
 import { TASK_PARTS, type TaskPart, type TaskView } from '../stores/place'
 import { AttemptResult, ResultBand } from './AttemptResult'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
@@ -86,7 +87,8 @@ const BETWEEN = 'btn mt-5 border border-canvas-dark bg-white text-ink hover:bg-c
  * the course knows before the list of attempts comes, and on the text otherwise.
  * After that only the student moves it — or the review they asked for with
  * "refresh", when it has come; one that came after the course was read, told by
- * the first list of attempts; or a work that could not be sent, back to the form.
+ * the first list of attempts, unless they are already reading the text; or the
+ * answer to a work on its way, accepted or not, back to the form, which says it.
  */
 export function TaskWork({
   item,
@@ -120,7 +122,10 @@ export function TaskWork({
   const [attempts, setAttempts] = useState<PortalSubmissionListItem[] | null>(null)
   const [unread, setUnread] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-  const listedIds = useMemo(() => attempts?.map((a) => a.id) ?? [], [attempts])
+  const settledIds = useMemo(
+    () => attempts?.filter((a) => !isUnderReview(a.presentation.state)).map((a) => a.id) ?? [],
+    [attempts],
+  )
 
   useEffect(() => onView?.(view), [view, onView])
 
@@ -137,8 +142,14 @@ export function TaskWork({
     [id],
   )
 
-  const handleNotSent = () => {
-    if (document.getElementById(`${id}-submit`)?.hidden) goTo('submit')
+  /** The form has something to say, and may be behind another tab. */
+  const showForm = () => {
+    const panel = document.getElementById(`${id}-submit`)
+    if (!panel?.hidden) return
+    flushSync(() => setView((v) => ({ ...v, part: 'submit' })))
+    panel.focus({ preventScroll: true })
+    // Its other words bring themselves into view.
+    reveal(panel.querySelector<HTMLElement>('[data-short]'))
   }
 
   const reread = useRef(onSubmitted)
@@ -166,13 +177,17 @@ export function TaskWork({
       setView((v) => (v.attempt === null && listed[0] ? { ...v, attempt: listed[0].id } : v))
       if (!come || !(asked || first)) return
       if (asked) goTo('remarks', come)
-      else if (!start.back) setView((v) => (v.part === 'task' ? { ...v, part: 'remarks' } : v))
+      // Not from under the eyes of a student who has begun to read.
+      else if (!start.back && window.scrollY <= 0) {
+        setView((v) => (v.part === 'task' ? { ...v, part: 'remarks' } : v))
+      }
       reread.current()
     },
     [goTo, start],
   )
 
   const handleSubmitted = () => {
+    showForm()
     // A result on screen stays; one that is not gives way to the work just sent.
     setView((v) => (v.part === 'remarks' ? v : { ...v, attempt: null }))
     setReloadKey((n) => n + 1)
@@ -181,6 +196,8 @@ export function TaskWork({
 
   const shown = attempts?.find((a) => a.id === view.attempt) ?? attempts?.[0]
   const attempted = newest !== null || shown !== undefined
+  const alreadyPassed =
+    !!item.overlay?.best?.verdict?.passed || !!attempts?.some((a) => a.verdict?.passed)
   const isOpen: Record<TaskPart, boolean> = {
     task: phone ? view.part === 'task' : view.part !== 'remarks',
     submit: !phone || view.part === 'submit',
@@ -195,15 +212,17 @@ export function TaskWork({
   })
 
   let result: ReactNode
-  if (shown !== undefined) result = <AttemptResult key={shown.id} row={shown} />
-  else if (!attempted) result = <p className="text-ink-muted">{t('portal.attempts.empty')}</p>
-  else {
+  if (shown !== undefined) {
+    result = <AttemptResult key={shown.id} row={shown} alreadyPassed={alreadyPassed} />
+  } else if (!attempted) {
+    result = <p className="text-ink-muted">{t('portal.attempts.empty')}</p>
+  } else {
     // The tree has the outcome of the newest attempt; the rest is in the list.
     const { last } = item.overlay ?? {}
     result = (
       <div className="space-y-4">
         {view.attempt === null && last && newest && isReviewed(newest.state) && (
-          <ResultBand {...last} />
+          <ResultBand {...last} alreadyPassed={alreadyPassed} />
         )}
         {unread ? (
           <p data-absent className="rounded-xl bg-coral-pale p-3 text-sm text-coral">
@@ -269,10 +288,10 @@ export function TaskWork({
           taskType={item.task_type}
           courseLanguage={courseLanguage}
           base={item.base}
-          listedIds={listedIds}
+          settledIds={settledIds}
           attempted={attempted}
           onSubmitted={handleSubmitted}
-          onNotSent={handleNotSent}
+          onNotSent={showForm}
         />
         <PortalSubmissionsList
           taskId={item.id}
