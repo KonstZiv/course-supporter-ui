@@ -175,6 +175,20 @@ export interface PortalMaterialItem {
   // it, and the file form must then stay. The server sends ``false`` for every
   // other document, and for a test while tests are still answered with a file.
   test_form?: boolean
+  // What the step is for, in its author's word: a code (``purpose.ts``). Null —
+  // the author did not say. This and the rest are optional: an older backend
+  // does not send them.
+  purpose?: string | null
+  // Whether the student has opened the document. Always false for a test written
+  // in the system: its ``overlay`` says where the student stands with it.
+  opened?: boolean
+  // What the step is before it is opened; null — the server does not know.
+  // ``pass_threshold``: the score that passes a task, whole percent; null for a
+  // test whose author set none.
+  pass_threshold?: number | null
+  duration_sec?: number | null
+  slide_count?: number | null
+  question_count?: number | null
 }
 
 export interface PortalMaterialTreeNode {

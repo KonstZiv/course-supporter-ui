@@ -639,6 +639,107 @@ describe('the review comes', () => {
   })
 })
 
+// While a work is under review the most it may cost is set aside. The review takes
+// its price and gives the rest back.
+describe('the units after a review', () => {
+  const units = (available_units: number) =>
+    api.estimateTask.mockResolvedValue({
+      price_units: 115,
+      available_units,
+      enough: true,
+      missing_units: 0,
+      charging_enabled: true,
+      basis: 'typical',
+      paid_by: 'self',
+    })
+  const left = (n: string) => screen.queryByText(new RegExp(`У вас доступно ${n} юніт`))
+  const refresh = () => fireEvent.click(button('Оновити список спроб'))
+  const come = () => {
+    given([attempt('b', 'reviewed'), attempt('a', 'reviewed')])
+    units(1708)
+    refresh()
+  }
+
+  it('the price is asked again when the result comes: what was set aside is back', async () => {
+    given([attempt('b', 'in_progress'), attempt('a', 'reviewed')])
+    units(1631)
+    await openStep(THREE)
+    await waitFor(() => expect(row('b')).toBeVisible())
+    expect(left('1\\s631')).toBeVisible()
+    come()
+    await waitFor(() => expect(left('1\\s708')).toBeVisible())
+    expect(left('1\\s631')).toBeNull()
+    // Nobody has bought anything.
+    expect(screen.queryByText('Юнітів тепер вистачає.')).toBeNull()
+    expect(api.estimateTask).toHaveBeenCalledTimes(2)
+  })
+
+  it('for the file chosen meanwhile, which stays', async () => {
+    given([attempt('b', 'in_progress')])
+    units(1631)
+    await openStep(THREE)
+    await waitFor(() => expect(row('b')).toBeVisible())
+    const next = new File(['print()'], 'next.py')
+    fireEvent.change(file(), { target: { files: [next] } })
+    await waitFor(() => expect(api.estimateTask).toHaveBeenCalledTimes(2))
+    come()
+    await waitFor(() => expect(left('1\\s708')).toBeVisible())
+    expect(api.estimateTask).toHaveBeenCalledTimes(3)
+    expect(api.estimateTask.mock.calls[2]![1]).toBe(next)
+    expect(screen.getByText('next.py')).toBeVisible()
+  })
+
+  it('of a work sent from this very page', async () => {
+    given([])
+    units(1823)
+    await openStep(THREE)
+    await noAttempts()
+    fireEvent.change(file(), { target: { files: [new File(['print()'], 'b.py')] } })
+    await waitFor(() => expect(button('Надіслати на перевірку')).toBeEnabled())
+    given([attempt('new', 'in_progress')])
+    fireEvent.click(button('Надіслати на перевірку'))
+    await screen.findByText(SENT)
+    await waitFor(() => expect(row('new')).toBeVisible())
+    // What is set aside may not be counted yet: nothing is said of the units.
+    expect(screen.queryByText(/У вас доступно/)).toBeNull()
+    const asked = api.estimateTask.mock.calls.length
+    given([attempt('new', 'reviewed')])
+    units(1708)
+    refresh()
+    await waitFor(() => expect(left('1\\s708')).toBeVisible())
+    expect(api.estimateTask).toHaveBeenCalledTimes(asked + 1)
+  })
+
+  it('of a test answered with a file: its attempt is there, not its result', async () => {
+    given([], { task_type: 'test' })
+    units(1823)
+    await openStep(THREE)
+    await screen.findByText('Ще немає спроб.')
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['1а'], 'a.txt')] } })
+    await waitFor(() => expect(button('Надіслати')).toBeEnabled())
+    const asked = api.estimateTask.mock.calls.length
+    given([attempt('new', 'in_progress')], { task_type: 'test' })
+    fireEvent.click(button('Надіслати'))
+    await waitFor(() => expect(screen.queryByText('Ще немає спроб.')).toBeNull())
+    // The form is empty again, and that is the one time it asks.
+    await waitFor(() => expect(api.estimateTask).toHaveBeenCalledTimes(asked + 1))
+    await act(async () => {})
+    expect(api.estimateTask).toHaveBeenCalledTimes(asked + 1)
+    expect(screen.queryByText(/У вас доступно/)).toBeNull()
+  })
+
+  it('is not asked when there is no news', async () => {
+    given([attempt('b', 'in_progress'), attempt('a', 'reviewed')])
+    units(1631)
+    await openStep(THREE)
+    await waitFor(() => expect(row('b')).toBeVisible())
+    refresh()
+    await waitFor(() => expect(api.submissions).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(row('b')).toBeVisible())
+    expect(api.estimateTask).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('work sent', () => {
   const send = async () => {
     fireEvent.change(file(), { target: { files: [new File(['print()'], 'main.py')] } })

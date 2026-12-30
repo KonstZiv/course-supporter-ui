@@ -211,11 +211,10 @@ describe('the address of a step', () => {
   })
 
   it.each([
-    ['a step that is not in the lesson', `${LESSON}/n1/m6`],
     ['an unknown step', `${LESSON}/n1/gone`],
-    ['an unknown lesson', `${LESSON}/gone/m1`],
+    ['an unknown lesson', `${LESSON}/gone/gone`],
     ['an unknown lesson without a step', `${LESSON}/gone`],
-    ['a nested section, which is not a lesson', `${LESSON}/n1a/m4`],
+    ['an unknown step of a nested section, which is not a lesson', `${LESSON}/n1a/gone`],
   ])('%s → «Матеріал недоступний.» and the way back', async (_, address) => {
     openAt(address)
     expect(await screen.findByText('Матеріал недоступний.')).toBeInTheDocument()

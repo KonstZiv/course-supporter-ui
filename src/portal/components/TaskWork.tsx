@@ -6,6 +6,7 @@ import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalSubmissionListItem } from '../types'
 import { usePhone } from '../hooks/usePhone'
 import { isReviewed, isUnderReview } from '../presentationPhrases'
+import { isDone } from '../progress'
 import { reveal } from '../reveal'
 import { TASK_PARTS, type TaskPart, type TaskView } from '../stores/place'
 import { AttemptResult, ResultBand } from './AttemptResult'
@@ -123,7 +124,7 @@ export function TaskWork({
   const [unread, setUnread] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const settledIds = useMemo(
-    () => attempts?.filter((a) => !isUnderReview(a.presentation.state)).map((a) => a.id) ?? [],
+    () => attempts?.filter((a) => !isUnderReview(a.presentation.state)).map((a) => a.id),
     [attempts],
   )
 
@@ -196,8 +197,7 @@ export function TaskWork({
 
   const shown = attempts?.find((a) => a.id === view.attempt) ?? attempts?.[0]
   const attempted = newest !== null || shown !== undefined
-  const alreadyPassed =
-    !!item.overlay?.best?.verdict?.passed || !!attempts?.some((a) => a.verdict?.passed)
+  const alreadyPassed = isDone(item) || !!attempts?.some((a) => a.verdict?.passed)
   const isOpen: Record<TaskPart, boolean> = {
     task: phone ? view.part === 'task' : view.part !== 'remarks',
     submit: !phone || view.part === 'submit',

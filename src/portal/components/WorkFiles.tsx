@@ -104,8 +104,9 @@ export function WorkFiles({
         <div aria-live="polite">
           {chosen && (
             <ul className="mb-2">
-              {files.map((file) => {
+              {files.map((file, i) => {
                 const problem = problemOf(file)
+                const problemId = `${id}-problem-${i}`
                 return (
                   <li key={file.name}>
                     <div className="flex items-center gap-2 py-0.5">
@@ -116,6 +117,7 @@ export function WorkFiles({
                       <button
                         type="button"
                         aria-label={t('portal.files.remove', { name: file.name })}
+                        aria-describedby={problem === null ? undefined : problemId}
                         disabled={locked}
                         onClick={() => {
                           onChange(files.filter((other) => other !== file))
@@ -129,7 +131,7 @@ export function WorkFiles({
                       </button>
                     </div>
                     {problem !== null && (
-                      <p ref={reveal} className="pb-2 text-sm text-coral">
+                      <p ref={reveal} id={problemId} className="pb-2 text-sm text-coral">
                         {problem}
                       </p>
                     )}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download, ExternalLink } from 'lucide-react'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
-import { purposeOf } from '../purpose'
+import { kindOf } from '../purpose'
 import { MarkdownContent } from './MarkdownContent'
 import { SlidesCarousel } from './SlidesCarousel'
 import { YoutubeClickToPlay } from './YoutubeClickToPlay'
@@ -124,7 +124,7 @@ export function PortalMaterialView({
   onSlide?: (slide: number) => void
 }) {
   const t = useT()
-  const first = purposeOf(item) === 'video'
+  const first = kindOf(item) === 'video'
   if (media.kind === 'slides') {
     const slides = media.slide_urls ?? []
     if (slides.length === 0) {

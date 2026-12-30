@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { PortalMaterialTreeNode } from '../types'
+
+const courseMaterials = vi.hoisted(() => vi.fn())
+vi.mock('../api/portalClient', async (load) => ({
+  ...(await load<typeof import('../api/portalClient')>()),
+  portalApi: { courseMaterials },
+}))
+
+import { rereadCourse, useCourseTree } from './useCourseTree'
+
+const course = (title: string) => ({ id: 'r', title }) as PortalMaterialTreeNode
+
+/** An answer that comes when it is told to. */
+function answer() {
+  let come!: (title: string) => void
+  let fail!: () => void
+  const promise = new Promise((resolve, reject) => {
+    come = (title) => resolve(course(title))
+    fail = () => reject(new Error('gone'))
+  })
+  courseMaterials.mockReturnValueOnce(promise)
+  return { come: (title: string) => act(async () => come(title)), fail: () => act(async () => fail()) }
+}
+
+async function shown() {
+  courseMaterials.mockResolvedValueOnce(course('at first'))
+  const { result } = renderHook(() => useCourseTree('r'))
+  await waitFor(() => expect(result.current.tree?.title).toBe('at first'))
+  return result
+}
+
+beforeEach(() => courseMaterials.mockReset())
+
+// The student sends work and opens the next material before the course is read:
+// the reading for the mark of the material must not cost them the other one.
+describe('two readings of the course at once', () => {
+  it('the quiet one fails: the course after the submission is shown all the same', async () => {
+    const result = await shown()
+    const [sent, opened] = [answer(), answer()]
+    act(() => rereadCourse('r'))
+    act(() => rereadCourse('r', true))
+    await opened.fail()
+    await sent.come('with the work')
+    expect(result.current.tree?.title).toBe('with the work')
+    expect(result.current.error).toBeNull()
+  })
+
+  it('the other one fails: that is said, the quiet one notwithstanding', async () => {
+    const result = await shown()
+    const [sent, opened] = [answer(), answer()]
+    act(() => rereadCourse('r'))
+    act(() => rereadCourse('r', true))
+    await sent.fail()
+    await opened.fail()
+    expect(result.current.error).toBe('soft')
+  })
+
+  it('the work is sent after: what the quiet one brings late is out of date', async () => {
+    const result = await shown()
+    const [opened, sent] = [answer(), answer()]
+    act(() => rereadCourse('r', true))
+    act(() => rereadCourse('r'))
+    await sent.come('with the work')
+    await opened.come('without it')
+    expect(result.current.tree?.title).toBe('with the work')
+  })
+})

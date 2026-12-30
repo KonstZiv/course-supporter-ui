@@ -1,21 +1,16 @@
+import type { ReactNode } from 'react'
+import { Check } from 'lucide-react'
 import type { PortalSubmissionOverlay } from '../types'
 import { isReviewed, presentationLabel, stateTone } from '../presentationPhrases'
-import { useLanguage, useT, type Translate } from '../../i18n/LanguageContext'
-
-// The student's best usable result, as one phrase, or null when no attempt has
-// earned one yet. ``best`` is the backend's own pick (highest-scored REVIEWED
-// attempt with a non-null score — pending and null-score attempts never
-// compete), so this only formats it.
-function bestResult(t: Translate, overlay: PortalSubmissionOverlay): string | null {
-  const best = overlay.best
-  if (!best || best.score === null) return null
-  const verdict = best.verdict?.passed ? t('portal.verdict.passed') : t('portal.verdict.notPassed')
-  return `${best.score}/100 · ${verdict}`
-}
+import { passedResult } from '../progress'
+import { useLanguage, useT } from '../../i18n/LanguageContext'
 
 // Read-only submission overlay badge for a task node (Phase 6 / T4b; c2 +
 // c3b "error"). Two tiers, and they answer different questions (step Г2 §2.3):
-// the STATE comes from the latest attempt, the NUMBER from the best one.
+// the STATE comes from the latest attempt, the NUMBER from the one the task has
+// passed with, with a tick, or else from the best one: the backend's own pick, the
+// highest score of the REVIEWED attempts (pending and null-score ones never
+// compete).
 //
 // Before this the state tier swallowed the number tier: a student whose latest
 // attempt failed, or was still in flight, saw "Помилка" / "На перевірці" and
@@ -23,11 +18,29 @@ function bestResult(t: Translate, overlay: PortalSubmissionOverlay): string | nu
 // exactly when a new attempt put it at risk. The two are now shown together,
 // in the tone of the state, because "what is happening now" and "what I have
 // earned so far" are both true and neither replaces the other.
-export function SubmissionBadge({ overlay }: { overlay: PortalSubmissionOverlay }) {
+export function SubmissionBadge({
+  overlay,
+  passedWord,
+}: {
+  overlay: PortalSubmissionOverlay
+  /** Another word for "passed"; empty — the score and the tick alone. */
+  passedWord?: string
+}) {
   const language = useLanguage()
   const t = useT()
-  const base = 'text-xs px-2 py-0.5 rounded-full whitespace-nowrap'
-  const result = bestResult(t, overlay)
+  const base = 'text-xs px-2 py-0.5 rounded-full'
+  const passed = passedResult(overlay)
+  const { score = null } = passed ?? overlay.best ?? {}
+  const words = passed ? (passedWord ?? t('portal.verdict.passed')) : t('portal.verdict.notPassed')
+  let result: ReactNode = null
+  if (passed || score !== null) {
+    result = (
+      <>
+        {passed && <Check size={14} className="mr-1 inline align-[-0.15em]" aria-hidden />}
+        {[score !== null && `${score}/100`, words].filter(Boolean).join(' · ')}
+      </>
+    )
+  }
 
   const { presentation } = overlay
   // The server has something to say about the latest attempt whenever there is one.
@@ -47,14 +60,14 @@ export function SubmissionBadge({ overlay }: { overlay: PortalSubmissionOverlay 
     const label = presentationLabel(language, presentation)
     return (
       <span className={`${base} ${stateTone(state)}`}>
-        {result ? `${label} · ${result}` : label}
+        {label}
+        {result && <> · {result}</>}
       </span>
     )
   }
 
-  // reviewed — the best usable score + verdict, in its own tone.
+  // reviewed — the score + verdict, in its own tone.
   if (result) {
-    const passed = overlay.best?.verdict?.passed ?? false
     const tone = passed ? 'bg-forest-pale text-forest' : 'bg-coral-pale text-coral'
     return <span className={`${base} ${tone}`}>{result}</span>
   }

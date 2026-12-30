@@ -1,5 +1,5 @@
 import { courseAddress } from './openCourses'
-import { purposeOf } from './purpose'
+import { kindOf } from './purpose'
 import type { PortalMaterialItem, PortalMaterialTreeNode } from './types'
 
 // A course the way its student goes through it: lessons, and in each one its
@@ -81,6 +81,18 @@ export function findStep(
   return lesson && step ? { course, lesson, step } : null
 }
 
+/**
+ * The step of a material wherever in the course it is: its author may have moved
+ * it to another lesson since the address was kept.
+ */
+export function findMoved(course: PortalMaterialTreeNode, materialId: string): OpenStep | null {
+  for (const { id } of [course, ...course.children]) {
+    const found = findStep(course, id, materialId)
+    if (found !== null) return found
+  }
+  return null
+}
+
 /** The lesson with materials that comes after `id`; after the course's own materials, the first. */
 export function lessonAfter(course: PortalMaterialTreeNode, id: string): Lesson | null {
   const from = course.children.findIndex((child) => child.id === id) + 1
@@ -94,14 +106,14 @@ export function lessonAfter(course: PortalMaterialTreeNode, id: string): Lesson 
  * where the lesson has everything the hint names.
  */
 export function explainsSteps(course: PortalMaterialTreeNode, lesson: Lesson, step: Step): boolean {
-  const purposes = lesson.steps.map(({ item }) => purposeOf(item))
+  const kinds = lesson.steps.map(({ item }) => kindOf(item))
   return (
     step.number === 1 &&
     course.children.find(hasMaterials)?.id === lesson.id &&
     !hasAttempts(course) &&
-    purposes.includes('video') &&
-    purposes.includes('test') &&
-    purposes.includes('homework')
+    kinds.includes('video') &&
+    kinds.includes('test') &&
+    kinds.includes('homework')
   )
 }
 

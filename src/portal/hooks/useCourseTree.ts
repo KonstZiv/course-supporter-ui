@@ -5,16 +5,19 @@ import type { PortalMaterialTreeNode } from '../types'
 export type CourseTreeError = 'notfound' | 'soft'
 
 /** How the pages now on screen read their course again, by its id. */
-const onScreen = new Map<string, Set<() => void>>()
+const onScreen = new Map<string, Set<(quiet: boolean) => void>>()
 
 /**
  * For after a submission: the overlay is server-computed, so the tree is read
  * again (no optimistic local flip — that would drift). By whichever page shows
  * the course when the work has been sent: the student may have left the lesson
  * while the file was on its way.
+ *
+ * ``quiet`` — for what the student has not asked for, the mark of a material just
+ * opened: that it could not be read is not said.
  */
-export function rereadCourse(rootId: string): void {
-  onScreen.get(rootId)?.forEach((reread) => reread())
+export function rereadCourse(rootId: string, quiet = false): void {
+  onScreen.get(rootId)?.forEach((reread) => reread(quiet))
 }
 
 /**
@@ -28,18 +31,20 @@ export function useCourseTree(rootId: string | undefined) {
   const [error, setError] = useState<CourseTreeError | null>(null)
 
   // Only the answer to the latest request counts: an earlier one may come later.
+  // A quiet one does not take the place of another still on its way: were it to
+  // fail, the course after a submission would be lost with nothing said.
   const latest = useRef(0)
 
-  const read = useCallback(async () => {
+  const read = useCallback(async (quiet = false) => {
     if (!rootId) return
-    const request = ++latest.current
+    const request = quiet ? latest.current : ++latest.current
     try {
       const fresh = await portalApi.courseMaterials(rootId)
       if (request !== latest.current) return
       setTree(fresh)
       setError(null)
     } catch (err) {
-      if (request !== latest.current) return
+      if (request !== latest.current || quiet) return
       if (err instanceof PortalApiError && err.status === 401) return // centralised
       setError(err instanceof PortalApiError && err.status === 404 ? 'notfound' : 'soft')
     }

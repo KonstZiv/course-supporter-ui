@@ -90,6 +90,7 @@ const DOCUMENT = {
   task_type: null as string | null,
   base: null,
   overlay: null,
+  opened: false,
 }
 
 const PART_ONE = {
@@ -99,10 +100,10 @@ const PART_ONE = {
   default_language: null,
   documents: [
     { ...DOCUMENT, id: 't1', kind: 'task' as const, label: 'Task one', source_type: 'text', task_type: 'task' },
-    { ...DOCUMENT, id: 'm1', label: 'Video one', source_type: 'video' },
-    { ...DOCUMENT, id: 't2', kind: 'task' as const, label: 'Test one', source_type: 'text', task_type: 'test' },
+    { ...DOCUMENT, id: 'm1', label: 'Video one', source_type: 'video', purpose: 'lecture_video', duration_sec: 725, opened: true },
+    { ...DOCUMENT, id: 't2', kind: 'task' as const, label: 'Test one', source_type: 'text', task_type: 'test', purpose: 'lesson_test', question_count: 12, pass_threshold: 80 },
     { ...DOCUMENT, id: 't3', kind: 'task' as const, label: 'Project one', source_type: 'text', task_type: 'project' },
-    { ...DOCUMENT, id: 'm2', label: 'Slides one', source_type: 'presentation' },
+    { ...DOCUMENT, id: 'm2', label: 'Slides one', source_type: 'presentation', purpose: 'notes', slide_count: 23 },
     { ...DOCUMENT, id: 'm3', label: 'Page one', source_type: 'web' },
   ],
   children: [],
@@ -335,7 +336,7 @@ describe('the portal in English shows no Cyrillic', () => {
     await screen.findByText(/Reviewing this assignment costs about/)
     expect(screen.getByText('Step 1 of 6. Homework')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Demo course, all lessons' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Next: video lesson' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Next: lesson video' })).toBeInTheDocument()
     await expectNoCyrillic()
   })
 
@@ -354,6 +355,12 @@ describe('the portal in English shows no Cyrillic', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All 6 lesson steps' }))
     const list = within(await screen.findByRole('dialog', { name: 'Lesson steps' }))
     expect(list.getByRole('button', { name: 'Close the list of steps' })).toBeInTheDocument()
+    expect(list.getByText('1 of 6 steps done')).toBeInTheDocument()
+    expect(list.getByText('opened')).toBeInTheDocument()
+    expect(list.getByText('Lesson video, 12 min')).toBeInTheDocument()
+    expect(list.getByText('Lesson test, 12 questions')).toBeInTheDocument()
+    expect(list.getByText('Notes, 23 slides')).toBeInTheDocument()
+    expect(list.getByText('To pass the test, you need to score 80 out of 100.')).toBeInTheDocument()
     await expectNoCyrillic()
   })
 
