@@ -30,21 +30,24 @@ export function useCourseTree(rootId: string | undefined) {
   const [tree, setTree] = useState<PortalMaterialTreeNode | null>(null)
   const [error, setError] = useState<CourseTreeError | null>(null)
 
-  // Only the answer to the latest request counts: an earlier one may come later.
-  // A quiet one does not take the place of another still on its way: were it to
-  // fail, the course after a submission would be lost with nothing said.
-  const latest = useRef(0)
+  // An answer may come after that to a later request, and is then out of date. A
+  // quiet request puts nothing out of date until it is answered: were it to fail,
+  // the course after a submission would be lost with nothing said.
+  const asked = useRef(0)
+  const upToDate = useRef(0)
 
   const read = useCallback(async (quiet = false) => {
     if (!rootId) return
-    const request = quiet ? latest.current : ++latest.current
+    const request = ++asked.current
+    if (!quiet) upToDate.current = request
     try {
       const fresh = await portalApi.courseMaterials(rootId)
-      if (request !== latest.current) return
+      if (request < upToDate.current) return
+      upToDate.current = request
       setTree(fresh)
       setError(null)
     } catch (err) {
-      if (request !== latest.current || quiet) return
+      if (request < upToDate.current || quiet) return
       if (err instanceof PortalApiError && err.status === 401) return // centralised
       setError(err instanceof PortalApiError && err.status === 404 ? 'notfound' : 'soft')
     }

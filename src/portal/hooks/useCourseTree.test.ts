@@ -57,6 +57,27 @@ describe('two readings of the course at once', () => {
     expect(result.current.error).toBe('soft')
   })
 
+  it('two materials opened one after the other: the later answer is the one shown', async () => {
+    const result = await shown()
+    const [first, second] = [answer(), answer()]
+    act(() => rereadCourse('r', true))
+    act(() => rereadCourse('r', true))
+    await second.come('both opened')
+    await first.come('one opened')
+    expect(result.current.tree?.title).toBe('both opened')
+  })
+
+  it.each(['come', 'fail'] as const)('the quiet one is newer and comes first; the other one then: %s', async (how) => {
+    const result = await shown()
+    const [sent, opened] = [answer(), answer()]
+    act(() => rereadCourse('r'))
+    act(() => rereadCourse('r', true))
+    await opened.come('with the work, opened')
+    await sent[how]('with the work')
+    expect(result.current.tree?.title).toBe('with the work, opened')
+    expect(result.current.error).toBeNull()
+  })
+
   it('the work is sent after: what the quiet one brings late is out of date', async () => {
     const result = await shown()
     const [opened, sent] = [answer(), answer()]
@@ -66,4 +87,14 @@ describe('two readings of the course at once', () => {
     await opened.come('without it')
     expect(result.current.tree?.title).toBe('with the work')
   })
+})
+
+it('another course is opened: what comes of the one before is not shown in it', async () => {
+  const [before, now] = [answer(), answer()]
+  const { result, rerender } = renderHook(({ id }) => useCourseTree(id), { initialProps: { id: 'r' } })
+  rerender({ id: 'other' })
+  await before.come('the one before')
+  expect(result.current.tree).toBeNull()
+  await now.come('the other')
+  expect(result.current.tree?.title).toBe('the other')
 })
