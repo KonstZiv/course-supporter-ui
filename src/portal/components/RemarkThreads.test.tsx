@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { LanguageProvider } from '../../i18n/LanguageProvider'
 import { RemarkThreads } from './RemarkThreads'
 import { portalApi, PortalApiError } from '../api/portalClient'
@@ -39,6 +39,35 @@ const makeStructure = (over: Partial<ReviewStructureV1> = {}): ReviewStructureV1
   progress: null,
   ...over,
 })
+
+// The line above a reply: who wrote it, when, and whether it waits for an answer.
+const headerOf = (author: string) => screen.getByText(author).parentElement?.textContent
+
+const dateOf = (iso: string) =>
+  new Date(iso).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' })
+
+const comment = (over: Partial<RemarkComment> = {}): RemarkComment => ({
+  id: 'comm-1',
+  submission_id: 'sub-1',
+  item_id: 'c1',
+  parent_id: null,
+  author: 'student',
+  kind: 'comment',
+  body: 'Мій текст',
+  created_at: '2026-11-17T12:00:00Z',
+  answered_in_submission_id: null,
+  ...over,
+})
+
+const writeButtons = () => screen.getAllByRole('button', { name: 'Написати Ментору' })
+const writeButton = () => screen.getByRole('button', { name: 'Написати Ментору' })
+const field = () => screen.getByRole('textbox', { name: 'Ваше запитання чи думка' })
+const sendButton = () => screen.getByRole('button', { name: 'Надіслати' })
+
+const PLACEHOLDER =
+  'Наприклад: «Поясніть, будь ласка, на простішому прикладі» або «Як зробити це краще?»'
+const SENT =
+  'Дякуємо, записали. Ментор відповість у рецензії на вашу наступну здачу.'
 
 describe('RemarkThreads — visibility conditions', () => {
   beforeEach(() => {
@@ -213,13 +242,11 @@ describe('RemarkThreads — display and nesting', () => {
 
     // Thread comments
     expect(screen.getByText('Ви')).toBeInTheDocument()
-    expect(screen.getByText('Питання')).toBeInTheDocument()
     expect(
       screen.getByText('Чи правильно я зрозумів умову?'),
     ).toBeInTheDocument()
 
     expect(screen.getByText('Ментор')).toBeInTheDocument()
-    expect(screen.getByText('Відповідь')).toBeInTheDocument()
     expect(
       screen.getByText('Так, але зверніть увагу на граничні випадки.'),
     ).toBeInTheDocument()
@@ -411,7 +438,7 @@ describe('RemarkThreads — display and nesting', () => {
 
     expect(screen.getByText('Старе питання')).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: /відповісти/i }),
+      screen.queryByRole('button', { name: /відповісти|написати ментору/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -453,11 +480,11 @@ describe('RemarkThreads — display and nesting', () => {
     expect(screen.getByText('New remarks')).toBeInTheDocument()
     expect(screen.getByText('Still open')).toBeInTheDocument()
     expect(screen.getByText('You')).toBeInTheDocument()
-    expect(screen.getByText('Question')).toBeInTheDocument()
+    expect(screen.queryByText('Question')).not.toBeInTheDocument()
     expect(
       screen.getByText('waiting for an answer in the next review'),
     ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Reply' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Write to the Mentor' })).toHaveLength(2)
   })
 })
 
@@ -488,77 +515,52 @@ describe('RemarkThreads — reply submission and refusals', () => {
     render(<RemarkThreads submissionId="sub-1" structure={structure} />)
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /відповісти/i }),
-      ).toBeInTheDocument()
+      expect(writeButton()).toBeInTheDocument()
     })
 
     // Open form
-    fireEvent.click(screen.getByRole('button', { name: /відповісти/i }))
+    fireEvent.click(writeButton())
 
     expect(
       screen.getByText('Реплік до цього зауваження: 0 з 5.'),
     ).toBeInTheDocument()
 
-    const submitBtn = screen.getByRole('button', {
-      name: /надіслати репліку/i,
-    })
+    const submitBtn = sendButton()
     expect(submitBtn).toBeDisabled()
 
-    // Select kind
-    const select = screen.getByLabelText('Вид репліки')
-    fireEvent.change(select, { target: { value: 'objection' } })
+    // There is no kind to choose
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByText('Вид репліки')).not.toBeInTheDocument()
 
     // Type text
-    const textarea = screen.getByPlaceholderText(
-      'Напишіть, із чим не згодні, що незрозуміло або що хочете додати',
-    )
+    const textarea = screen.getByPlaceholderText(PLACEHOLDER)
     fireEvent.change(textarea, { target: { value: 'Я не згоден з цим.' } })
 
     expect(submitBtn).not.toBeDisabled()
 
-    const newComment: RemarkComment = {
-      id: 'comm-new',
-      submission_id: 'sub-1',
-      item_id: 'c1',
-      parent_id: null,
-      author: 'student',
-      kind: 'objection',
-      body: 'Я не згоден з цим.',
-      created_at: '2026-11-17T15:00:00Z',
-      answered_in_submission_id: null,
-    }
-
-    mockedReplyToRemark.mockResolvedValueOnce(newComment)
+    mockedReplyToRemark.mockResolvedValueOnce(
+      comment({ id: 'comm-new', body: 'Я не згоден з цим.' }),
+    )
 
     fireEvent.click(submitBtn)
 
     await waitFor(() => {
       expect(mockedReplyToRemark).toHaveBeenCalledWith('sub-1', {
         item_id: 'c1',
-        kind: 'objection',
         body: 'Я не згоден з цим.',
         parent_id: null,
       })
     })
+    expect(mockedReplyToRemark.mock.calls[0]?.[1]).not.toHaveProperty('kind')
 
     // Thread updated
     await waitFor(() => {
       expect(screen.getByText('Я не згоден з цим.')).toBeInTheDocument()
-      expect(screen.getByText('Заперечення')).toBeInTheDocument()
-      expect(
-        screen.getByText(
-          'Репліку збережено. Відповідь прийде з рецензією на наступну подачу.',
-        ),
-      ).toBeInTheDocument()
+      expect(screen.getByText(SENT)).toBeInTheDocument()
     })
 
     // Form closed
-    expect(
-      screen.queryByPlaceholderText(
-        'Напишіть, із чим не згодні, що незрозуміло або що хочете додати',
-      ),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(PLACEHOLDER)).not.toBeInTheDocument()
   })
 
   it('allows replying directly to a Mentor comment and passes parent_id', async () => {
@@ -591,16 +593,9 @@ describe('RemarkThreads — reply submission and refusals', () => {
     })
 
     // Click reply next to mentor comment
-    const replyButtons = screen.getAllByRole('button', { name: /відповісти/i })
-    expect(replyButtons.length).toBeGreaterThanOrEqual(2)
-    const mentorReplyBtn = replyButtons[0]
-    expect(mentorReplyBtn).toBeDefined()
-    if (!mentorReplyBtn) throw new Error('Button not found')
-    fireEvent.click(mentorReplyBtn)
+    fireEvent.click(screen.getByRole('button', { name: 'Відповісти' }))
 
-    const textarea = screen.getByPlaceholderText(
-      'Напишіть, із чим не згодні, що незрозуміло або що хочете додати',
-    )
+    const textarea = screen.getByPlaceholderText(PLACEHOLDER)
     fireEvent.change(textarea, { target: { value: 'Уточнення до відповіді.' } })
 
     mockedReplyToRemark.mockResolvedValueOnce({
@@ -615,14 +610,11 @@ describe('RemarkThreads — reply submission and refusals', () => {
       answered_in_submission_id: null,
     })
 
-    fireEvent.click(
-      screen.getByRole('button', { name: /надіслати репліку/i }),
-    )
+    fireEvent.click(sendButton())
 
     await waitFor(() => {
       expect(mockedReplyToRemark).toHaveBeenCalledWith('sub-1', {
         item_id: 'c1',
-        kind: 'question',
         body: 'Уточнення до відповіді.',
         parent_id: 'comm-mentor-1',
       })
@@ -654,7 +646,7 @@ describe('RemarkThreads — reply submission and refusals', () => {
     })
 
     expect(
-      screen.queryByRole('button', { name: /відповісти/i }),
+      screen.queryByRole('button', { name: /відповісти|написати ментору/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -713,16 +705,12 @@ describe('RemarkThreads — reply submission and refusals', () => {
       render(<RemarkThreads submissionId="sub-1" structure={structure} />)
 
       await waitFor(() => {
-        expect(
-          screen.getByRole('button', { name: /відповісти/i }),
-        ).toBeInTheDocument()
+        expect(writeButton()).toBeInTheDocument()
       })
 
-      fireEvent.click(screen.getByRole('button', { name: /відповісти/i }))
+      fireEvent.click(writeButton())
 
-      const textarea = screen.getByPlaceholderText(
-        'Напишіть, із чим не згодні, що незрозуміло або що хочете додати',
-      )
+      const textarea = screen.getByPlaceholderText(PLACEHOLDER)
       fireEvent.change(textarea, { target: { value: 'Мій набраний текст' } })
 
       mockedReplyToRemark.mockRejectedValueOnce(
@@ -738,9 +726,7 @@ describe('RemarkThreads — reply submission and refusals', () => {
         })
       }
 
-      fireEvent.click(
-        screen.getByRole('button', { name: /надіслати репліку/i }),
-      )
+      fireEvent.click(sendButton())
 
       await waitFor(() => {
         expect(screen.getByRole('alert')).toHaveTextContent(
@@ -766,16 +752,12 @@ describe('RemarkThreads — reply submission and refusals', () => {
     render(<RemarkThreads submissionId="sub-1" structure={structure} />)
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /відповісти/i }),
-      ).toBeInTheDocument()
+      expect(writeButton()).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /відповісти/i }))
+    fireEvent.click(writeButton())
 
-    const textarea = screen.getByPlaceholderText(
-      'Напишіть, із чим не згодні, що незрозуміло або що хочете додати',
-    )
+    const textarea = screen.getByPlaceholderText(PLACEHOLDER)
     fireEvent.change(textarea, { target: { value: 'Мій набраний текст' } })
 
     mockedReplyToRemark.mockRejectedValueOnce(
@@ -790,9 +772,7 @@ describe('RemarkThreads — reply submission and refusals', () => {
       threads: [],
     })
 
-    const submitBtn = screen.getByRole('button', {
-      name: /надіслати репліку/i,
-    })
+    const submitBtn = sendButton()
     fireEvent.click(submitBtn)
 
     // The error reason stays on screen
@@ -830,16 +810,12 @@ describe('RemarkThreads — reply submission and refusals', () => {
     render(<RemarkThreads submissionId="sub-1" structure={structure} />)
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /відповісти/i }),
-      ).toBeInTheDocument()
+      expect(writeButton()).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /відповісти/i }))
+    fireEvent.click(writeButton())
 
-    const textarea = screen.getByPlaceholderText(
-      'Напишіть, із чим не згодні, що незрозуміло або що хочете додати',
-    )
+    const textarea = screen.getByPlaceholderText(PLACEHOLDER)
 
     // Before error: only counter in aria-describedby
     const descBefore = textarea.getAttribute('aria-describedby') || ''
@@ -853,9 +829,7 @@ describe('RemarkThreads — reply submission and refusals', () => {
       }),
     )
 
-    fireEvent.click(
-      screen.getByRole('button', { name: /надіслати репліку/i }),
-    )
+    fireEvent.click(sendButton())
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeInTheDocument()
@@ -898,13 +872,13 @@ describe('RemarkThreads — reply submission and refusals', () => {
     })
 
     // Click mentor reply button (has parent_id)
-    const replyButtons = screen.getAllByRole('button', { name: /відповісти/i })
-    expect(replyButtons[0]).toBeDefined()
-    fireEvent.click(replyButtons[0]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Відповісти' }))
 
     expect(
       screen.getByText(/Відповідь на коментар Ментора від/),
     ).toBeInTheDocument()
+    // The cursor starts past that line, so the field says it to a screen reader.
+    expect(field()).toHaveAccessibleDescription(/^Відповідь на коментар Ментора від /)
 
     // Cancel form
     fireEvent.click(screen.getByRole('button', { name: /скасувати/i }))
@@ -912,14 +886,263 @@ describe('RemarkThreads — reply submission and refusals', () => {
       screen.queryByText(/Відповідь на коментар Ментора від/),
     ).not.toBeInTheDocument()
 
-    // Open via bottom reply button
-    const buttonsAfterCancel = screen.getAllByRole('button', { name: /відповісти/i })
-    const bottomReplyBtn = buttonsAfterCancel[1]
-    expect(bottomReplyBtn).toBeDefined()
-    fireEvent.click(bottomReplyBtn!)
+    // Open via the button under the remark
+    fireEvent.click(writeButton())
 
+    expect(field()).not.toHaveAccessibleDescription(/Відповідь на коментар Ментора/)
     expect(
       screen.queryByText(/Відповідь на коментар Ментора від/),
     ).not.toBeInTheDocument()
+  })
+})
+
+const oneRemark = (item_id: string, what: string) => ({
+  what,
+  why: 'Чому',
+  todo: 'Що робити',
+  read: [],
+  position: null,
+  item_id,
+})
+
+const answered = { accepting_replies: true, threads: [] }
+
+describe('RemarkThreads — no kind beside a reply', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const structure = makeStructure({ new_remarks: [oneRemark('c1', 'Зауваження 1')] })
+
+  const show = async (comments: RemarkComment[]) => {
+    mockedRemarkThreads.mockResolvedValueOnce({
+      accepting_replies: true,
+      threads: [{ item_id: 'c1', comments }],
+    })
+    render(<RemarkThreads submissionId="sub-1" structure={structure} />)
+    await waitFor(() => expect(screen.getByText(comments[0]!.body)).toBeInTheDocument())
+  }
+
+  it.each(['question', 'objection', 'comment'] as const)(
+    'says only who, when and that it waits above a reply of kind %s',
+    async (kind) => {
+      await show([comment({ kind })])
+
+      expect(headerOf('Ви')).toBe(
+        `Ви·${dateOf('2026-11-17T12:00:00Z')}·чекає відповіді в наступній рецензії`,
+      )
+      expect(
+        screen.queryByText(/^(Питання|Заперечення|Коментар|Відповідь)$/),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  it('says only who and when above the answer of the Mentor', async () => {
+    await show([
+      comment({ id: 'm-1', author: 'mentor', kind: 'answer', body: 'Пояснення Ментора' }),
+    ])
+
+    // The button beside the answer is part of the same line.
+    expect(headerOf('Ментор')).toBe(`Ментор·${dateOf('2026-11-17T12:00:00Z')}Відповісти`)
+    expect(screen.queryByText('Відповідь')).not.toBeInTheDocument()
+  })
+
+  // The client sends no kind, so the server's reply is a "comment" until the next
+  // check; the check may settle on another kind, and the Mentor's answer says so
+  // in its own words.
+  it('names no kind the server settled on after the check', async () => {
+    await show([
+      comment({
+        submission_id: 'sub-0',
+        kind: 'objection',
+        answered_in_submission_id: 'sub-1',
+      }),
+      comment({
+        id: 'm-1',
+        parent_id: 'comm-1',
+        author: 'mentor',
+        kind: 'answer',
+        body: 'Я зрозумів це як заперечення. Так, маєте рацію.',
+        created_at: '2026-11-17T12:30:00Z',
+      }),
+    ])
+
+    expect(headerOf('Ви')).toBe(`Ви·${dateOf('2026-11-17T12:00:00Z')}`)
+    expect(headerOf('Ментор')).toBe(`Ментор·${dateOf('2026-11-17T12:30:00Z')}Відповісти`)
+    expect(screen.queryByText('Заперечення')).not.toBeInTheDocument()
+  })
+})
+
+// The texts the operator approved on 30.12, word for word.
+const APPROVED = {
+  uk: {
+    lead: 'Щось незрозуміло, хочете детальнішого пояснення чи поради? Напишіть Ментору під зауваженням, своїми словами. Не згодні або зробили так навмисно — теж напишіть. Ментор відповість у рецензії на вашу наступну здачу: надішліть, будь ласка, роботу ще раз, виправлену чи ту саму. Це нова перевірка, і форма заздалегідь покаже, скільки вона приблизно коштує. На оцінку репліки не впливають.',
+    write: 'Написати Ментору',
+    placeholder: PLACEHOLDER,
+    label: 'Ваше запитання чи думка',
+    send: 'Надіслати',
+    sent: SENT,
+    reply: 'Відповісти',
+  },
+  en: {
+    lead: 'Is something unclear, or would you like a fuller explanation or advice? Write to the Mentor under the remark, in your own words. If you disagree or did it on purpose, write that too. The Mentor will answer in the review of your next submission: please send your work again, revised or unchanged. It is a new review, and the form will show in advance roughly how much it costs. Replies do not affect your score.',
+    write: 'Write to the Mentor',
+    placeholder:
+      'For example: “Please explain it with a simpler example” or “How can I do this better?”',
+    label: 'Your question or thought',
+    send: 'Send',
+    sent: 'Thank you, we have saved it. The Mentor will answer in the review of your next submission.',
+    reply: 'Reply',
+  },
+} as const
+
+describe.each(['uk', 'en'] as const)('RemarkThreads — the approved texts (%s)', (language) => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('says them under the title, on the buttons, in the field and after sending', async () => {
+    const texts = APPROVED[language]
+    mockedRemarkThreads.mockResolvedValueOnce({
+      accepting_replies: true,
+      threads: [
+        {
+          item_id: 'c1',
+          comments: [
+            comment({ id: 'm-1', author: 'mentor', kind: 'answer', body: 'Пояснення Ментора' }),
+          ],
+        },
+      ],
+    })
+    render(
+      <LanguageProvider language={language}>
+        <RemarkThreads
+          submissionId="sub-1"
+          structure={makeStructure({ new_remarks: [oneRemark('c1', 'Зауваження 1')] })}
+        />
+      </LanguageProvider>,
+    )
+
+    expect(await screen.findByText(texts.lead)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: texts.reply })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: texts.write }))
+
+    const textarea = screen.getByRole('textbox', { name: texts.label })
+    expect(textarea).toHaveAttribute('placeholder', texts.placeholder)
+    fireEvent.change(textarea, { target: { value: 'Text' } })
+    mockedReplyToRemark.mockResolvedValueOnce(comment({ id: 'comm-new', body: 'Text' }))
+    fireEvent.click(screen.getByRole('button', { name: texts.send }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(texts.sent)
+  })
+})
+
+describe('RemarkThreads — focus', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const structure = makeStructure({
+    new_remarks: [oneRemark('c1', 'Зауваження 1'), oneRemark('c2', 'Зауваження 2')],
+  })
+
+  const show = async (threads: RemarkThreadsType = answered) => {
+    mockedRemarkThreads.mockResolvedValueOnce(threads)
+    render(<RemarkThreads submissionId="sub-1" structure={structure} />)
+    await waitFor(() => expect(screen.getByText('Зауваження 1')).toBeInTheDocument())
+  }
+
+  const mentorAnswerOnC1: RemarkThreadsType = {
+    accepting_replies: true,
+    threads: [
+      {
+        item_id: 'c1',
+        comments: [comment({ id: 'm-1', author: 'mentor', kind: 'answer', body: 'Пояснення' })],
+      },
+    ],
+  }
+
+  it('puts the cursor in the field when the form opens under a remark', async () => {
+    await show()
+
+    fireEvent.click(writeButtons()[1]!)
+
+    expect(field()).toHaveFocus()
+  })
+
+  it("puts the cursor in the field from the Mentor's answer, also while the form is open", async () => {
+    await show(mentorAnswerOnC1)
+    const reply = screen.getByRole('button', { name: 'Відповісти' })
+
+    fireEvent.click(reply)
+    expect(field()).toHaveFocus()
+
+    reply.focus()
+    fireEvent.click(reply)
+    expect(field()).toHaveFocus()
+  })
+
+  it('gives the focus back to the button under the same remark after Cancel', async () => {
+    await show()
+    fireEvent.click(writeButtons()[1]!)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Скасувати' }))
+
+    expect(writeButtons()[1]).toHaveFocus()
+  })
+
+  it('gives it back to the button under the remark after Cancel from the Mentor’s answer', async () => {
+    await show(mentorAnswerOnC1)
+    fireEvent.click(screen.getByRole('button', { name: 'Відповісти' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Скасувати' }))
+
+    expect(writeButtons()[0]).toHaveFocus()
+  })
+
+  it('gives the focus back to the button under the remark after sending', async () => {
+    await show()
+    fireEvent.click(writeButtons()[1]!)
+    fireEvent.change(field(), { target: { value: 'Мій текст' } })
+    mockedReplyToRemark.mockResolvedValueOnce(comment({ item_id: 'c2' }))
+
+    fireEvent.click(sendButton())
+
+    await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
+    expect(writeButtons()[1]).toHaveFocus()
+  })
+
+  it('leaves the focus where the student moved it while the reply was on its way', async () => {
+    await show()
+    fireEvent.click(writeButtons()[0]!)
+    fireEvent.change(field(), { target: { value: 'Мій текст' } })
+    let arrive!: (value: RemarkComment) => void
+    mockedReplyToRemark.mockReturnValueOnce(
+      new Promise<RemarkComment>((resolve) => {
+        arrive = resolve
+      }),
+    )
+    fireEvent.click(sendButton())
+    const elsewhere = writeButton() // the other remark's, while this form is open
+    elsewhere.focus()
+
+    await act(async () => arrive(comment()))
+
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(elsewhere).toHaveFocus()
+  })
+
+  it('grabs nothing when no button is left under the remark', async () => {
+    const four = Array.from({ length: 4 }, (_, i) => comment({ id: `s-${i}`, body: `Нота ${i}` }))
+    await show({ accepting_replies: true, threads: [{ item_id: 'c1', comments: four }] })
+    fireEvent.click(writeButtons()[0]!)
+    fireEvent.change(field(), { target: { value: 'П’ята' } })
+    mockedReplyToRemark.mockResolvedValueOnce(comment({ id: 's-4', body: 'П’ята' }))
+
+    fireEvent.click(sendButton())
+
+    await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
+    expect(writeButtons()).toHaveLength(1) // only the other remark's
+    expect(document.body).toHaveFocus()
   })
 })

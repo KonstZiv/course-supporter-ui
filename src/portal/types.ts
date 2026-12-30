@@ -463,8 +463,6 @@ export type RemarkCommentKind =
   | 'comment'
   | 'answer'
 
-export type StudentRemarkCommentKind = 'question' | 'objection' | 'comment'
-
 export interface RemarkComment {
   id: string
   submission_id: string
@@ -489,7 +487,6 @@ export interface RemarkThreads {
 
 export interface CreateRemarkComment {
   item_id: string
-  kind: StudentRemarkCommentKind
   body: string
   parent_id?: string | null
 }
