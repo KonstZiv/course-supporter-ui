@@ -89,6 +89,32 @@ describe('two readings of the course at once', () => {
   })
 })
 
+describe('a quiet reading says when it has brought nothing', () => {
+  const missed = vi.fn()
+  beforeEach(() => missed.mockReset())
+
+  it.each([
+    ['come', 0],
+    ['fail', 1],
+  ] as const)('%s: %i', async (how, times) => {
+    await shown()
+    const reading = answer()
+    act(() => rereadCourse('r', true, missed))
+    await reading[how]('reviewed')
+    expect(missed).toHaveBeenCalledTimes(times)
+  })
+
+  it('it came after a newer one was asked for', async () => {
+    await shown()
+    const [quiet, sent] = [answer(), answer()]
+    act(() => rereadCourse('r', true, missed))
+    act(() => rereadCourse('r'))
+    await sent.fail()
+    await quiet.come('reviewed')
+    expect(missed).toHaveBeenCalledTimes(1)
+  })
+})
+
 it('another course is opened: what comes of the one before is not shown in it', async () => {
   const [before, now] = [answer(), answer()]
   const { result, rerender } = renderHook(({ id }) => useCourseTree(id), { initialProps: { id: 'r' } })

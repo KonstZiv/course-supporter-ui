@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import type { PortalMaterialItem, PortalMaterialTreeNode, PortalSubmissionOverlay } from '../types'
+import type {
+  PortalMaterialItem,
+  PortalMaterialTreeNode,
+  PortalPresentationState,
+  PortalSubmissionListItem,
+  PortalSubmissionOverlay,
+} from '../types'
 
 // What is done of a lesson and what each of its steps is for, as the student sees
 // it: beside the step, in the list a phone opens and on the course page. Through
@@ -12,6 +18,8 @@ const api = vi.hoisted(() => ({
   courseMaterials: vi.fn(),
   material: vi.fn(),
   submissions: vi.fn(),
+  submitTask: vi.fn(),
+  submitTest: vi.fn(),
   testStructure: vi.fn(),
   estimateTask: vi.fn(),
   submissionPolicy: vi.fn(),
@@ -25,6 +33,7 @@ vi.mock('../api/portalClient', async (importOriginal) => {
 
 import { PortalApp } from '../App'
 import { PortalApiError } from '../api/portalClient'
+import { resetPortalLanguages } from '../languages'
 import { usePortalSession } from '../stores/session'
 
 const T = '019eda80-67ea-7060-b4c4-9dc85761690e'
@@ -527,6 +536,315 @@ describe('a material opened for the first time', () => {
     await act(async () => {})
     expect(api.material).toHaveBeenCalledTimes(1)
     expect(api.courseMaterials).toHaveBeenCalledTimes(1)
+  })
+})
+
+// The attempts are asked for on each visit and by "refresh"; the course is not.
+describe('the outcome of a test is in "My attempts", and the course on screen has not got it', () => {
+  const attempt_ = (
+    id: string,
+    state: PortalPresentationState,
+    score: number | null = null,
+    passed = false,
+  ): PortalSubmissionListItem => ({
+    id,
+    status: state,
+    presentation: { state, reason_code: null },
+    score,
+    verdict: score === null ? null : { passed, correctness: 'partially_correct' },
+    created_at: '2026-12-30T10:00:00Z',
+    original_filename: null,
+    rejection: null,
+    not_opened: [],
+    recovered_encoding: null,
+    attempt_no: 1,
+  })
+  const waiting = (id = 'a') => attempt_(id, 'in_progress')
+  const passed = (id = 'a') => attempt_(id, 'reviewed', 100, true)
+
+  /** As the server makes it of the attempts, the newest first. */
+  const overlayOf = (attempts: PortalSubmissionListItem[]): PortalSubmissionOverlay => {
+    const [last] = attempts
+    if (last === undefined) return NOTHING_SENT
+    const scored = attempts.filter((a) => a.presentation.state === 'reviewed' && a.score !== null)
+    const best = scored.sort((a, b) => b.score! - a.score!)[0]
+    return {
+      presentation: last.presentation,
+      last: { score: last.score, verdict: last.verdict },
+      best: best ? { score: best.score, verdict: best.verdict } : null,
+    }
+  }
+  const courseWith = (attempts: PortalSubmissionListItem[], more: More) =>
+    course(section('n1', [read('m1'), test_('t1', { ...more, overlay: overlayOf(attempts) })]))
+  /** The attempts the server has, and those the course it gives knows of. */
+  const serve = (attempts: PortalSubmissionListItem[], known = attempts, more: More = {}) => {
+    api.submissions.mockResolvedValue(attempts)
+    api.courseMaterials.mockResolvedValue(courseWith(known, more))
+  }
+
+  /** Until every answer has come and what it leads to is asked for and has come too. */
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)))
+  const refreshButton = () => screen.getByRole('button', { name: 'Оновити список спроб' })
+  const refresh = async () => {
+    fireEvent.click(refreshButton())
+    await settle()
+  }
+  const courseReads = () => api.courseMaterials.mock.calls.length
+  const NOT_YET = ['Пройдено 1 з 2 кроків', '50%']
+  const ALL = ['Заняття пройдено, вітаємо!', '100%']
+
+  beforeEach(() => {
+    resetPortalLanguages()
+    api.testStructure.mockResolvedValue({
+      version: 'v1',
+      accepting_answers: true,
+      questions: [{ number: '1', text: 'Питання', options: [{ label: 'а', text: 'так' }] }],
+    })
+    api.languages.mockResolvedValue({
+      items: [{ code: 'eng', name_native: 'English', name_en: 'English' }],
+      total: 1,
+    })
+    const accepted = { submission_id: 'a', status: 'received', duplicate: false }
+    api.submitTest.mockResolvedValue(accepted)
+    api.submitTask.mockResolvedValue(accepted)
+  })
+
+  describe.each<[string, More, () => void]>([
+    [
+      'a test in the form of the portal',
+      { test_form: true },
+      () => {
+        fireEvent.click(screen.getByRole('checkbox', { name: 'а) так' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Надіслати відповіді' }))
+      },
+    ],
+    [
+      'a test answered with a file',
+      { test_form: false },
+      () => {
+        fireEvent.change(screen.getByLabelText('Файл рішення'), {
+          target: { files: [new File(['1. а'], 'answers.txt')] },
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }))
+      },
+    ],
+  ])('%s', (_, more, send) => {
+    const OUTCOMES: [string, PortalSubmissionListItem, string, string[]][] = [
+      ['passed', passed(), '100/100 · складено', ALL],
+      ['not passed', attempt_('a', 'reviewed', 40), '40/100 · не зараховано', NOT_YET],
+      ['refused', attempt_('a', 'not_opened'), 'Не відкрито', NOT_YET],
+      ['not an attempt', attempt_('a', 'not_an_attempt'), 'Не схоже на спробу', NOT_YET],
+    ]
+    it.each(OUTCOMES)('sent, then "refresh": %s', async (_, outcome, words, count) => {
+      serve([], [], more)
+      await openStep('t1')
+      serve([waiting()], undefined, more)
+      send()
+      await settle()
+      expect(step('t1')).toHaveTextContent('На перевірці')
+      expect(courseReads()).toBe(2)
+
+      serve([outcome], undefined, more)
+      await refresh()
+      expect(step('t1')).toHaveTextContent(words)
+      expect(step('t1')).not.toHaveTextContent('На перевірці')
+      expect(circle('t1').classList.contains('bg-forest')).toBe(count === ALL)
+      expect(ticks(step('t1'))).toBe(count === ALL ? 1 : 0)
+      expect(counter()).toEqual(count)
+      expect(courseReads()).toBe(3)
+    })
+
+    it('back on the step: the first list is newer than the course', async () => {
+      serve([waiting()], undefined, more)
+      const router = await openStep('t1')
+      await act(() => router.navigate(`${LESSON}/n1/m1`))
+      serve([passed()], undefined, more)
+      await act(() => router.navigate(`${LESSON}/n1/t1`))
+      await settle()
+      expect(step('t1')).toHaveTextContent('100/100 · складено')
+      expect(counter()).toEqual(ALL)
+      expect(courseReads()).toBe(2)
+    })
+  })
+
+  it('the server gives the old state all the same: the course is read once for the attempt', async () => {
+    serve([waiting()])
+    const router = await openStep('t1')
+    serve([passed()], [waiting()])
+    await refresh()
+    expect(courseReads()).toBe(2)
+    await refresh()
+    await refresh()
+    await act(() => router.navigate(`${LESSON}/n1/m1`))
+    await act(() => router.navigate(`${LESSON}/n1/t1`))
+    await settle()
+    expect(api.submissions).toHaveBeenCalledTimes(5)
+    expect(courseReads()).toBe(2)
+    // The next attempt is another matter.
+    serve([passed('b'), passed()])
+    await refresh()
+    expect(courseReads()).toBe(3)
+    expect(counter()).toEqual(ALL)
+  })
+
+  it('"refresh" pressed again before the course has come: it is asked for once', async () => {
+    serve([waiting()])
+    await openStep('t1')
+    serve([passed()])
+    api.courseMaterials.mockReturnValue(new Promise(() => {}))
+    await refresh()
+    await refresh()
+    expect(courseReads()).toBe(2)
+  })
+
+  it('the course could not be read: not a word of it, and the next "refresh" tries again', async () => {
+    serve([waiting()])
+    await openStep('t1')
+    serve([passed()])
+    api.courseMaterials.mockRejectedValueOnce(new PortalApiError(503, 'x'))
+    await refresh()
+    expect(courseReads()).toBe(2)
+    expect(screen.queryByText('Не вдалося завантажити матеріали курсу.')).toBeNull()
+    expect(step('t1')).toHaveTextContent('На перевірці')
+    expect(screen.getByText('100/100 · зараховано')).toBeInTheDocument()
+    await refresh()
+    expect(courseReads()).toBe(3)
+    expect(step('t1')).toHaveTextContent('100/100 · складено')
+    expect(counter()).toEqual(ALL)
+  })
+
+  it('nothing on the page begins anew: the scroll, the focus, the ticks, the language', async () => {
+    serve([waiting()])
+    await openStep('t1')
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'а) так' })
+    const language = screen.getByLabelText<HTMLSelectElement>('Мова рецензії')
+    fireEvent.click(box)
+    fireEvent.change(language, { target: { value: 'eng' } })
+    refreshButton().focus()
+    scrollTo.mockClear()
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView).mockClear()
+
+    let answer!: (tree: PortalMaterialTreeNode) => void
+    api.submissions.mockResolvedValue([passed()])
+    api.courseMaterials.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await refresh()
+    const row = screen.getByText('100/100 · зараховано')
+    const same = () => {
+      expect(screen.getByRole('checkbox', { name: 'а) так' })).toBe(box)
+      expect(box).toBeChecked()
+      expect(screen.getByLabelText('Мова рецензії')).toBe(language)
+      expect(language).toHaveValue('eng')
+      expect(refreshButton()).toHaveFocus()
+      expect(screen.getByText('100/100 · зараховано')).toBe(row)
+      expect(screen.queryByText('Завантаження…')).toBeNull()
+      expect(scrollTo).not.toHaveBeenCalled()
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    }
+    same()
+    await act(async () => answer(courseWith([passed()], {})))
+    expect(counter()).toEqual(ALL)
+    same()
+    expect(api.testStructure).toHaveBeenCalledTimes(1)
+    expect(api.submissions).toHaveBeenCalledTimes(2)
+  })
+
+  // The server starts a review that broke, or was held for units, over again.
+  it.each<[PortalPresentationState, string]>([
+    ['not_opened', 'Не відкрито'],
+    ['awaiting_funds', 'Призупинено'],
+  ])('one attempt, %s and reviewed after it: each is told', async (state, words) => {
+    serve([waiting()])
+    await openStep('t1')
+    serve([attempt_('a', state)])
+    await refresh()
+    expect(step('t1')).toHaveTextContent(words)
+    serve([passed()])
+    await refresh()
+    expect(step('t1')).toHaveTextContent('100/100 · складено')
+    expect(courseReads()).toBe(3)
+  })
+
+  it('the attempt before the last has passed, the last is still under review', async () => {
+    serve([waiting('b'), waiting()])
+    await openStep('t1')
+    serve([waiting('b'), passed()])
+    await refresh()
+    expect(step('t1')).toHaveTextContent('На перевірці · 100/100 · складено')
+    expect(counter()).toEqual(ALL)
+    expect(courseReads()).toBe(2)
+  })
+
+  const failed = attempt_('a', 'reviewed', 90)
+  it.each<[string, PortalSubmissionListItem[], PortalSubmissionListItem, string]>([
+    ['a higher score', [attempt_('a', 'reviewed', 40)], passed('c'), '100/100 · складено'],
+    ['the same score, passed now', [failed], attempt_('c', 'reviewed', 90, true), '90/100 · складено'],
+    [
+      'another score, below the best that has not passed',
+      [attempt_('b', 'reviewed', 80, true), failed],
+      attempt_('c', 'reviewed', 85, true),
+      '85/100 · складено',
+    ],
+  ])('one more attempt, sent from another device: %s', async (_, before, one, words) => {
+    serve(before)
+    await openStep('t1')
+    serve([one, ...before])
+    await refresh()
+    expect(step('t1')).toHaveTextContent(words)
+    expect(courseReads()).toBe(2)
+  })
+
+  it('passed before, sent again and passed the same', async () => {
+    serve([passed()])
+    await openStep('t1')
+    serve([waiting('b'), passed()])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'а) так' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати відповіді' }))
+    await settle()
+    expect(step('t1')).toHaveTextContent('На перевірці')
+    serve([passed('b'), passed()])
+    await refresh()
+    expect(step('t1')).not.toHaveTextContent('На перевірці')
+    expect(courseReads()).toBe(3)
+  })
+
+  it.each([
+    ['under review', [waiting()]],
+    ['reviewed', [attempt_('b', 'reviewed', 40), passed()]],
+    ['under review, one reviewed before it', [waiting('b'), attempt_('a', 'reviewed', 40)]],
+    ['refused', [attempt_('b', 'not_opened'), attempt_('a', 'reviewed', 40)]],
+    // The review was written, and broke after that: its score is not the best one.
+    ['broken with a score', [attempt_('b', 'not_opened', 90), attempt_('a', 'reviewed', 40)]],
+    ['not sent', []],
+  ])('the course has it already, %s: it is not read again', async (_, attempts) => {
+    serve(attempts)
+    await openStep('t1')
+    await refresh()
+    expect(api.submissions).toHaveBeenCalledTimes(2)
+    expect(courseReads()).toBe(1)
+  })
+
+  it('sent, and the list comes before the course: that is no outcome yet', async () => {
+    serve([])
+    await openStep('t1')
+    api.submissions.mockResolvedValue([waiting()])
+    api.courseMaterials.mockReturnValue(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'а) так' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати відповіді' }))
+    await settle()
+    expect(api.submissions).toHaveBeenCalledTimes(2)
+    expect(courseReads()).toBe(2)
+  })
+
+  it('homework reads the course again itself, once', async () => {
+    const more = { task_type: 'task', test_form: false }
+    serve([waiting()], undefined, more)
+    await openStep('t1')
+    serve([passed()], undefined, more)
+    await refresh()
+    expect(step('t1')).toHaveTextContent('100/100 · зараховано')
+    expect(courseReads()).toBe(2)
+    await refresh()
+    expect(courseReads()).toBe(2)
   })
 })
 

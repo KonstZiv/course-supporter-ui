@@ -9,6 +9,7 @@ import type {
 } from '../types'
 import type { TaskView } from '../stores/place'
 import { isUnderReview } from '../presentationPhrases'
+import { newsOf } from '../progress'
 import { kindOf, purposeAndLength, takesWork } from '../purpose'
 import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
@@ -52,6 +53,7 @@ export function LessonStep({
   view,
   onView,
   onOpened,
+  onNews,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -75,6 +77,8 @@ export function LessonStep({
   onView?: (view: TaskView) => void
   // The server has given a material it did not have as opened: by now it has.
   onOpened?: () => void
+  // The attempts at a test have an outcome the course on screen does not (``newsOf``).
+  onNews?: (news: string[]) => void
   onSubmitted: () => void
 }) {
   const hasContent = item.test_form !== true
@@ -93,10 +97,18 @@ export function LessonStep({
   // prints retires when the other adopts the attempt (a file) or has news of it
   // (the answers of a test).
   const [listed, setListed] = useState<{ all: string[]; settled: string[] }>()
+  // Read when the list comes: were it to change ``handleListed``, the list would be
+  // asked for again.
+  const now = useRef({ item, onNews })
+  useEffect(() => {
+    now.current = { item, onNews }
+  }, [item, onNews])
   const handleListed = useCallback((attempts: PortalSubmissionListItem[] | null) => {
     if (attempts === null) return
     const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
     setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+    const news = newsOf(attempts, now.current.item.overlay)
+    if (news.length > 0) now.current.onNews?.(news)
   }, [])
 
   const handleSubmitted = () => {
