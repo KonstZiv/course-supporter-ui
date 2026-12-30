@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { portalApi, PortalApiError, replyRefusal } from '../api/portalClient'
 import type {
@@ -7,7 +7,6 @@ import type {
   RemarkThread,
   RemarkThreads as RemarkThreadsType,
   ReviewStructureV1,
-  StudentRemarkCommentKind,
 } from '../types'
 import { formatCount, noteLength } from '../studentNote'
 import { MarkdownContent } from './MarkdownContent'
@@ -113,30 +112,11 @@ function commentAuthorLabel(t: Translate, author: 'student' | 'mentor'): string 
     : t('portal.replies.author.mentor')
 }
 
-function commentKindLabel(
-  t: Translate,
-  author: 'student' | 'mentor',
-  kind: string,
-): string {
-  if (author === 'mentor') return t('portal.replies.kind.answer')
-  switch (kind) {
-    case 'question':
-      return t('portal.replies.kind.question')
-    case 'objection':
-      return t('portal.replies.kind.objection')
-    case 'comment':
-      return t('portal.replies.kind.comment')
-    case 'answer':
-      return t('portal.replies.kind.answer')
-    default:
-      return t('portal.replies.kind.comment')
-  }
-}
-
 interface FormState {
+  /** Counts the openings, so that each one puts the cursor into the field. */
+  opened: number
   itemId: string
   parentId: string | null
-  kind: StudentRemarkCommentKind
   body: string
   error: string
   submitting: boolean
@@ -179,6 +159,8 @@ export function RemarkThreads({
   const [successNotices, setSuccessNotices] = useState<Record<string, string>>({})
 
   const formIdPrefix = useId()
+  // The remark whose button takes the focus once its form is gone.
+  const returnFocusTo = useRef<string | null>(null)
 
   useEffect(() => {
     if (remarkItems.length === 0) {
@@ -261,23 +243,26 @@ export function RemarkThreads({
       delete next[itemId]
       return next
     })
-    setFormState({
+    returnFocusTo.current = null
+    setFormState((prev) => ({
+      opened: (prev?.opened ?? 0) + 1,
       itemId,
       parentId,
-      kind: 'question',
       body: '',
       error: '',
       submitting: false,
-    })
+    }))
   }
 
   const closeForm = () => {
+    if (formState) returnFocusTo.current = formState.itemId
     setFormState(null)
   }
 
-  const handleSubmitReply = async (e: React.FormEvent) => {
+  const handleSubmitReply = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!formState || formState.submitting) return
+    const form = e.currentTarget
 
     const trimmedBody = formState.body.trim()
     const length = noteLength(formState.body)
@@ -287,7 +272,6 @@ export function RemarkThreads({
 
     const payload: CreateRemarkComment = {
       item_id: formState.itemId,
-      kind: formState.kind,
       body: trimmedBody,
       parent_id: formState.parentId,
     }
@@ -320,6 +304,9 @@ export function RemarkThreads({
         }
       })
       const itemId = formState.itemId
+      // Not when the student has meanwhile gone elsewhere on the page.
+      const at = document.activeElement
+      if (at === document.body || form.contains(at)) returnFocusTo.current = itemId
       setFormState(null)
       setSuccessNotices((prev) => ({
         ...prev,
@@ -378,6 +365,7 @@ export function RemarkThreads({
           const parentComment = formState?.parentId
             ? allComments.find((c) => c.id === formState.parentId)
             : null
+          const contextId = `${formIdPrefix}-${item.item_id}-context`
           const counterId = `${formIdPrefix}-${item.item_id}-counter`
           const errorId = `${formIdPrefix}-${item.item_id}-error`
 
@@ -417,10 +405,6 @@ export function RemarkThreads({
                         <div className="flex flex-wrap items-center gap-1.5 text-ink-muted">
                           <span className="font-semibold text-ink">
                             {commentAuthorLabel(t, comment.author)}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            {commentKindLabel(t, comment.author, comment.kind)}
                           </span>
                           <span>·</span>
                           <span>{formatCommentDate(language, comment.created_at)}</span>
@@ -471,10 +455,16 @@ export function RemarkThreads({
                 <div>
                   <button
                     type="button"
+                    ref={(button) => {
+                      if (button && returnFocusTo.current === item.item_id) {
+                        returnFocusTo.current = null
+                        button.focus({ preventScroll: true })
+                      }
+                    }}
                     onClick={() => openForm(item.item_id, null)}
                     className="btn-secondary btn-sm text-xs"
                   >
-                    {t('portal.replies.action.reply')}
+                    {t('portal.replies.action.write')}
                   </button>
                 </div>
               )}
@@ -482,38 +472,10 @@ export function RemarkThreads({
               {isThisFormOpen && (
                 <form
                   onSubmit={handleSubmitReply}
-                  className="p-3 rounded-lg bg-canvas-dark/30 space-y-3 pt-2"
+                  className="p-3 rounded-lg bg-canvas-dark/30 space-y-3"
                 >
-                  <div>
-                    <label
-                      htmlFor={`${formIdPrefix}-${item.item_id}-kind`}
-                      className="block text-xs font-medium text-ink-light mb-1"
-                    >
-                      {t('portal.replies.form.kindLabel')}
-                    </label>
-                    <select
-                      id={`${formIdPrefix}-${item.item_id}-kind`}
-                      value={formState.kind}
-                      onChange={(e) =>
-                        setFormState((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                kind: e.target.value as StudentRemarkCommentKind,
-                              }
-                            : null,
-                        )
-                      }
-                      className="input text-xs py-1 px-2.5 h-8 bg-canvas"
-                    >
-                      <option value="question">{t('portal.replies.kind.question')}</option>
-                      <option value="objection">{t('portal.replies.kind.objection')}</option>
-                      <option value="comment">{t('portal.replies.kind.comment')}</option>
-                    </select>
-                  </div>
-
                   {parentComment && (
-                    <p className="text-xs font-medium text-ink-light">
+                    <p id={contextId} className="text-xs font-medium text-ink-light">
                       {t('portal.replies.replyToMentor', {
                         date: formatCommentDate(language, parentComment.created_at),
                       })}
@@ -528,6 +490,8 @@ export function RemarkThreads({
                       {t('portal.replies.form.bodyLabel')}
                     </label>
                     <textarea
+                      key={formState.opened}
+                      autoFocus
                       id={`${formIdPrefix}-${item.item_id}-body`}
                       value={formState.body}
                       onChange={(e) =>
@@ -538,11 +502,13 @@ export function RemarkThreads({
                       placeholder={t('portal.replies.form.placeholder')}
                       rows={3}
                       className="input text-xs"
-                      aria-describedby={
-                        formState.error
-                          ? `${counterId} ${errorId}`
-                          : counterId
-                      }
+                      aria-describedby={[
+                        parentComment && contextId,
+                        counterId,
+                        formState.error && errorId,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                       aria-invalid={
                         Boolean(formState.error) ||
                         noteLength(formState.body) > DEFAULT_COMMENT_MAX_CHARS ||
