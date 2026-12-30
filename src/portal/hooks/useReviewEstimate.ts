@@ -31,8 +31,9 @@ interface EstimateState {
  * arrives later is dropped.
  *
  * ``askAgain`` asks once more with the same file and language, once the units
- * the panel waited for have come; ``refused`` takes the server's 402 in place
- * of the estimate.
+ * the panel waited for have come; ``refresh`` does when the units have changed by
+ * themselves, a review having settled its own; ``refused`` takes the server's 402
+ * in place of the estimate.
  */
 export function useReviewEstimate(
   taskId: string,
@@ -79,6 +80,11 @@ export function useReviewEstimate(
     [ask, file, responseLanguage],
   )
 
+  const refresh = useCallback(
+    () => ask(file, responseLanguage, false),
+    [ask, file, responseLanguage],
+  )
+
   const refused = useCallback((shortfall: PortalUnitsShortfall) => {
     latest.current++ // the server has answered: no estimate in flight is newer
     setState((s) => {
@@ -87,5 +93,5 @@ export function useReviewEstimate(
     })
   }, [])
 
-  return { outcome: state.outcome, last: state.last, askAgain, refused }
+  return { outcome: state.outcome, last: state.last, askAgain, refresh, refused }
 }

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { localeOf } from '../../i18n/languages'
 import { CourseTreeStatus } from '../components/CourseTreeStatus'
+import { LessonProgress } from '../components/LessonProgress'
 import { LessonStep } from '../components/LessonStep'
 import { LessonStepList } from '../components/LessonStepList'
 import { LessonStepsOverlay } from '../components/LessonStepsOverlay'
@@ -14,6 +15,7 @@ import { usePlace } from '../hooks/usePlace'
 import {
   explainsSteps,
   findLesson,
+  findMoved,
   findStep,
   lessonAddress,
   lessonAfter,
@@ -21,7 +23,7 @@ import {
   type OpenStep,
 } from '../lessons'
 import { courseAddress } from '../openCourses'
-import { PURPOSE_KEY, purposeOf, takesWork } from '../purpose'
+import { purposeOf, takesWork } from '../purpose'
 import type { PortalMaterialTreeNode } from '../types'
 
 /**
@@ -52,7 +54,7 @@ function StepNavigation({
 
   let next: { to: string; label: string } | null = null
   if (following !== undefined) {
-    const purpose = t(PURPOSE_KEY[purposeOf(following.item)])
+    const purpose = t(purposeOf(following.item))
     next = {
       to: addressOf(lesson.id, following.item.id),
       label: t('portal.lesson.next', {
@@ -119,6 +121,17 @@ export function PortalLessonPage() {
   const stillOpen =
     tree !== null && seen?.lesson.id === nodeId && seen.step.item.id === materialId
   const open = found ?? (stillOpen ? seen : null)
+  // Not from under a student who has it open: their form would begin anew.
+  const moved = tree && !open && materialId ? findMoved(tree, materialId) : null
+
+  // Once for each material: a mark the server could not keep is not there however
+  // often the course is read.
+  const marked = useRef(new Set<string>())
+  const handleOpened = (id: string) => {
+    if (marked.current.has(id)) return
+    marked.current.add(id)
+    rereadCourse(rootId, true)
+  }
 
   const lesson = open?.lesson ?? (tree && findLesson(tree, nodeId))
   const firstStep = lesson?.steps[0]
@@ -158,9 +171,13 @@ export function PortalLessonPage() {
               </Link>
             )}
             {lesson && (
-              <h1 className="page-title mt-1 break-words max-lg:mt-0 max-lg:min-w-0 max-lg:py-3 max-lg:text-xl">
-                {lesson.title}
-              </h1>
+              <div className="mt-1 flex items-end justify-between gap-8 max-lg:contents">
+                <h1 className="page-title min-w-0 break-words max-lg:py-3 max-lg:text-xl">
+                  {lesson.title}
+                </h1>
+                {/* On a phone it is over the list of the steps. */}
+                <LessonProgress lesson={lesson} className="w-72 shrink-0 pb-1.5 max-lg:hidden" />
+              </div>
             )}
           </div>
         )}
@@ -172,7 +189,10 @@ export function PortalLessonPage() {
         {lesson && materialId === undefined && !firstStep && (
           <p className="mt-7 text-ink-muted">{t('portal.lesson.empty')}</p>
         )}
-        {tree && !open && (lesson === null || materialId !== undefined) && (
+        {moved && (
+          <Navigate to={addressOf(moved.lesson.id, moved.step.item.id)} replace />
+        )}
+        {tree && !open && !moved && (lesson === null || materialId !== undefined) && (
           <p className="mt-7 text-ink-muted">{t('portal.material.unavailable')}</p>
         )}
 
@@ -212,6 +232,7 @@ export function PortalLessonPage() {
                 onSlide={keepSlide}
                 view={view}
                 onView={keepView}
+                onOpened={() => handleOpened(open.step.item.id)}
                 onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation

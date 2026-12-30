@@ -85,6 +85,13 @@ function extensionOf(name: string): string | null {
   return /^.+(\.[^.]+)$/s.exec(name.normalize('NFKC').toLowerCase())?.[1] ?? null
 }
 
+/**
+ * Whether the server reads the file as an archive, the only form of a project: by
+ * the end of its name, "Dockerfile.zip" too.
+ */
+export const isArchive = ({ name }: File) =>
+  ARCHIVES.some((end) => name.normalize('NFKC').toLowerCase().endsWith(end))
+
 /** Why this file cannot be sent among these; null — as far as is known here, it can. */
 export function fileProblem(
   language: Language,

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Loader2, Upload, CheckCircle2, Info, AlertCircle } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi, PortalApiError, refusedFiles, unitsShortfall } from '../api/portalClient'
@@ -58,7 +58,7 @@ export function PortalSubmitForm({
   taskType = null,
   courseLanguage = null,
   base = null,
-  settledIds = [],
+  settledIds,
   attempted,
   onSubmitted,
   onNotSent,
@@ -76,7 +76,8 @@ export function PortalSubmitForm({
   // non-project task or a base-less project). Drives the auto-echo + D5 gating.
   base?: PortalTaskBase | null
   // Ids of the attempts the list below has news of: the "sent" notice lives until
-  // the attempt it announces is one of them — see the effect below.
+  // the attempt it announces is one of them — see the effect below. Undefined —
+  // the list has not come yet.
   settledIds?: string[]
   // Whether the student has sent work for this task before: the form is then
   // "submit again". Not given for a test answered with a file, whose form keeps
@@ -111,7 +112,7 @@ export function PortalSubmitForm({
   const [pickerKey, setPickerKey] = useState(0)
   // After a non-duplicate submission the server reserves units asynchronously,
   // so the immediate file-less estimate can still carry the pre-reserve balance.
-  // Hide the cost card until the student picks a new file.
+  // Hide the cost card until the student picks a new file or the review has come.
   const [sentAwaitingFile, setSentAwaitingFile] = useState(false)
 
   // The reader's language — not the review's (``language`` above).
@@ -133,6 +134,7 @@ export function PortalSubmitForm({
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
   const estimate = useReviewEstimate(taskId, work, responseLanguage)
+  const { refresh: askPrice } = estimate
   // Files that cannot be sent have no price.
   const cost: CostView = unfit
     ? { kind: 'nothing' }
@@ -205,12 +207,24 @@ export function PortalSubmitForm({
   // is below the screen. Once the list has news of the attempt, a word frozen at
   // the instant of sending would stand beside a finished review.
   useEffect(() => {
-    if (sentId !== null && settledIds.includes(sentId)) {
+    if (sentId !== null && settledIds?.includes(sentId)) {
       setSentId(null)
       setState('idle')
       setMessage('')
+      if (!isTest) setSentAwaitingFile(false)
     }
-  }, [sentId, settledIds])
+  }, [sentId, settledIds, isTest])
+
+  // While a work is under review the most it may cost is set aside; its result
+  // gives back what was not spent, and the units said here are out of date. (Of a
+  // test answered with a file the list says only that the attempt is there.)
+  const settledBefore = useRef(settledIds)
+  useEffect(() => {
+    const before = settledBefore.current
+    settledBefore.current = settledIds
+    if (isTest || !before) return
+    if (settledIds?.some((id) => !before.includes(id))) askPrice()
+  }, [settledIds, isTest, askPrice])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

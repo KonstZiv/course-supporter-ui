@@ -105,11 +105,13 @@ export function PortalTestForm({
       .then((s) => {
         if (!active) return
         setStructure(s)
-        // A new version may ask other questions: nothing ticked carries over.
+        // A new version may ask other questions: nothing ticked carries over. No
+        // ticks at all may mean answers on their way, which are not to be forgotten
+        // before the server has taken them.
         const { test } = draft.begun()
         const same = test?.version === s.version
         setTicked(same ? ticksOn(s, test.ticked) : {})
-        if (!same) draft.keep({ test: undefined })
+        if (test && !same) draft.keep({ test: undefined })
       })
       .catch((err) => {
         if (!active) return

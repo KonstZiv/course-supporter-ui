@@ -14,8 +14,9 @@ import {
 } from 'lucide-react'
 import type { PortalMaterialItem, PortalMaterialTreeNode, PortalSourceType } from '../types'
 import { useSwitched } from '../hooks/usePlace'
-import { hasMaterials, lessonOf } from '../lessons'
-import { SubmissionBadge } from './SubmissionBadge'
+import { hasMaterials, lessonOf, type Lesson } from '../lessons'
+import { LessonProgress } from './LessonProgress'
+import { StepMark } from './StepMark'
 
 const ICON_BY_SOURCE: Record<PortalSourceType, LucideIcon> = {
   video: Video,
@@ -34,19 +35,25 @@ function iconFor(sourceType: string): LucideIcon {
 /** Where a lesson opens, or one step of it. */
 type AddressOf = (lessonId: string, materialId?: string) => string
 
-function DocumentRow({ item, to }: { item: PortalMaterialItem; to: string }) {
+function DocumentRow({
+  item,
+  lesson,
+  addressOf,
+}: {
+  item: PortalMaterialItem
+  lesson: Lesson
+  addressOf: AddressOf
+}) {
   const Icon = iconFor(item.source_type)
   return (
     <Link
-      to={to}
+      to={addressOf(lesson.id, item.id)}
       className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2 rounded-lg
                  hover:bg-canvas-dark/50 transition-colors"
     >
       <Icon size={16} className="text-ink-muted shrink-0" aria-hidden />
       <span className="flex-1 min-w-[60%] break-words text-ink">{item.label}</span>
-      {item.kind === 'task' && item.overlay && (
-        <SubmissionBadge overlay={item.overlay} />
-      )}
+      <StepMark item={item} lesson={lesson} />
     </Link>
   )
 }
@@ -54,20 +61,20 @@ function DocumentRow({ item, to }: { item: PortalMaterialItem; to: string }) {
 /** The materials of a section: its own, then its nested sections, open and foldable. */
 function SectionContent({
   section,
-  lessonId,
+  lesson,
   addressOf,
 }: {
   section: PortalMaterialTreeNode
-  lessonId: string
+  lesson: Lesson
   addressOf: AddressOf
 }) {
   return (
     <div className="pl-4 border-l border-canvas-dark/40 ml-3">
       {section.documents.map((doc) => (
-        <DocumentRow key={doc.id} item={doc} to={addressOf(lessonId, doc.id)} />
+        <DocumentRow key={doc.id} item={doc} lesson={lesson} addressOf={addressOf} />
       ))}
       {section.children.map((child) => (
-        <NestedSection key={child.id} section={child} lessonId={lessonId} addressOf={addressOf} />
+        <NestedSection key={child.id} section={child} lesson={lesson} addressOf={addressOf} />
       ))}
     </div>
   )
@@ -75,7 +82,7 @@ function SectionContent({
 
 function NestedSection(props: {
   section: PortalMaterialTreeNode
-  lessonId: string
+  lesson: Lesson
   addressOf: AddressOf
 }) {
   const { section } = props
@@ -105,8 +112,8 @@ function NestedSection(props: {
 }
 
 /**
- * A lesson of the course: its name leads to its page; the number of its steps
- * unfolds the materials, each a link to its own step. An unfolded lesson is
+ * A lesson of the course: its name leads to its page; under it, how much is done;
+ * the number of its steps unfolds the materials, each a link to its own step. An unfolded lesson is
  * unfolded still when the student comes back, while the tab is open.
  */
 function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; addressOf: AddressOf }) {
@@ -123,16 +130,20 @@ function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; ad
       </div>
     )
   }
+  const lesson = lessonOf(section)
   return (
     <div className="py-1.5">
       <div className="flex flex-wrap items-start gap-x-3 px-3">
-        <Link
-          id={`${id}-name`}
-          to={addressOf(section.id)}
-          className="min-w-0 basis-full break-words py-1 font-semibold text-navy hover:underline sm:flex-1"
-        >
-          {section.title}
-        </Link>
+        <div className="min-w-0 basis-full sm:flex-1">
+          <Link
+            id={`${id}-name`}
+            to={addressOf(section.id)}
+            className="block break-words py-1 font-semibold text-navy hover:underline"
+          >
+            {section.title}
+          </Link>
+          <LessonProgress lesson={lesson} className="max-w-72 pb-1.5" />
+        </div>
         {/* Its name for a screen reader: the lesson, then what is written on it. */}
         <button
           type="button"
@@ -142,12 +153,12 @@ function LessonRow({ section, addressOf }: { section: PortalMaterialTreeNode; ad
           onClick={toggle}
           className="btn-ghost btn-sm shrink-0 whitespace-nowrap max-lg:min-h-11"
         >
-          {t('portal.lesson.steps', { count: lessonOf(section).steps.length })}
+          {t('portal.lesson.steps', { count: lesson.steps.length })}
           <Chevron size={16} aria-hidden />
         </button>
       </div>
       {expanded && (
-        <SectionContent section={section} lessonId={section.id} addressOf={addressOf} />
+        <SectionContent section={section} lesson={lesson} addressOf={addressOf} />
       )}
     </div>
   )
@@ -169,10 +180,11 @@ export function PortalMaterialTree({
   if (empty) {
     return <p className="text-ink-muted px-2 py-4">{t('portal.tree.empty')}</p>
   }
+  const outside = lessonOf({ ...root, children: [] })
   return (
     <div>
       {root.documents.map((doc) => (
-        <DocumentRow key={doc.id} item={doc} to={addressOf(root.id, doc.id)} />
+        <DocumentRow key={doc.id} item={doc} lesson={outside} addressOf={addressOf} />
       ))}
       <div className="divide-y divide-canvas-dark">
         {root.children.map((child) => (

@@ -4,15 +4,19 @@ import { clsx } from 'clsx'
 import { X } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import type { Lesson, Step } from '../lessons'
-import { PURPOSE_KEY, purposeOf } from '../purpose'
-import { SubmissionBadge } from './SubmissionBadge'
+import { isDone } from '../progress'
+import { purposeAndLength } from '../purpose'
+import { LessonProgress } from './LessonProgress'
+import { StepMark } from './StepMark'
 
 function StepLink({
+  lesson,
   step,
   current,
   to,
   onClose,
 }: {
+  lesson: Lesson
   step: Step
   current: number
   to: string
@@ -21,6 +25,12 @@ function StepLink({
   const t = useT()
   const { item, number } = step
   const isCurrent = number === current
+  const done = isDone(item)
+  // Of a test the server has no description; what it takes to pass is one.
+  const about =
+    item.task_type === 'test' && item.pass_threshold != null
+      ? t('portal.lesson.toPass', { score: item.pass_threshold })
+      : item.description?.trim()
   return (
     <Link
       to={to}
@@ -41,8 +51,10 @@ function StepLink({
     >
       <span
         className={clsx(
-          'mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold text-navy',
-          isCurrent ? 'bg-white' : 'border-2 border-navy',
+          'mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold',
+          done ? 'bg-forest text-white' : 'text-navy',
+          isCurrent && (done ? 'ring-2 ring-white' : 'bg-white'),
+          !isCurrent && !done && 'border-2 border-navy',
         )}
       >
         {number}
@@ -50,20 +62,18 @@ function StepLink({
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className={clsx('text-[0.8125rem]', isCurrent ? 'text-white/80' : 'text-ink-muted')}>
-            {t(PURPOSE_KEY[purposeOf(item)])}
+            {purposeAndLength(t, item)}
           </span>
-          {item.kind === 'task' && item.overlay && (
-            <span className="mb-0.5">
-              <SubmissionBadge overlay={item.overlay} />
-            </span>
-          )}
+          <span className={clsx('flex empty:hidden', item.kind === 'task' && 'mb-0.5')}>
+            <StepMark item={item} lesson={lesson} onNavy={isCurrent} />
+          </span>
         </span>
         <span className="block break-words text-[0.9375rem] font-bold leading-snug">
           {item.label}
         </span>
-        {number > current && item.description?.trim() && (
+        {number > current && about && (
           <span className="mt-1 line-clamp-3 whitespace-pre-line break-words text-sm text-ink-light">
-            {item.description}
+            {about}
           </span>
         )}
       </span>
@@ -78,7 +88,8 @@ function StepLink({
  * at most — a model writes up to 512 characters; the step itself has it whole.
  *
  * It stands beside the step or, given `onClose`, over the page (`LessonStepsOverlay`):
- * then with its name and a cross, which stay in sight while the steps scroll.
+ * then with its name, a cross and how much of the lesson is done, which stay in
+ * sight while the steps scroll.
  */
 export function LessonStepList({
   lesson,
@@ -102,18 +113,21 @@ export function LessonStepList({
       )}
     >
       {onClose ? (
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-white py-2 pl-3">
-          <h2 id={titleId} className="font-display text-xl text-ink">
-            {t('portal.lesson.stepsTitle')}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('portal.lesson.closeSteps')}
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-navy"
-          >
-            <X size={24} aria-hidden />
-          </button>
+        <div className="sticky top-0 z-10 bg-white py-2 pl-3">
+          <div className="flex items-center justify-between">
+            <h2 id={titleId} className="font-display text-xl text-ink">
+              {t('portal.lesson.stepsTitle')}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('portal.lesson.closeSteps')}
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-navy"
+            >
+              <X size={24} aria-hidden />
+            </button>
+          </div>
+          <LessonProgress lesson={lesson} className="pb-1 pr-3" />
         </div>
       ) : (
         // Beside the step the list needs no name to the eye.
@@ -132,6 +146,7 @@ export function LessonStepList({
             {group.steps.map((step) => (
               <li key={step.item.id}>
                 <StepLink
+                  lesson={lesson}
                   step={step}
                   current={current}
                   to={addressOf(step.item.id)}

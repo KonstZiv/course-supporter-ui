@@ -9,7 +9,7 @@ import type {
 } from '../types'
 import type { TaskView } from '../stores/place'
 import { isUnderReview } from '../presentationPhrases'
-import { PURPOSE_KEY, purposeOf, takesWork } from '../purpose'
+import { kindOf, purposeAndLength, takesWork } from '../purpose'
 import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
@@ -24,7 +24,7 @@ import type { MessageKey } from '../../i18n/translate'
 // answer, a video that plays — reaches the next.
 //
 // The content is asked for when the student opens the step, once, and for no
-// other step: the server is to record this request as "opened". The presigned
+// other step: the server records this request as "opened". The presigned
 // URL is fresh on each open (300-min TTL); seamless mid-session refresh is
 // DD-6-B. Async states are explicit: loading, and an error said here — never an
 // empty step. 401 is NOT caught: it is centralised in portalClient.
@@ -51,6 +51,7 @@ export function LessonStep({
   onSlide,
   view,
   onView,
+  onOpened,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -72,11 +73,12 @@ export function LessonStep({
   // The part of a task they had open, where its work is a file.
   view?: TaskView
   onView?: (view: TaskView) => void
+  // The server has given a material it did not have as opened: by now it has.
+  onOpened?: () => void
   onSubmitted: () => void
 }) {
   const hasContent = item.test_form !== true
-  const purpose = purposeOf(item)
-  const isVideo = purpose === 'video'
+  const isVideo = kindOf(item) === 'video'
   const [media, setMedia] = useState<PortalMediaResponse | null>(null)
   const [error, setError] = useState<MessageKey | null>(null)
   const t = useT()
@@ -132,13 +134,18 @@ export function LessonStep({
     }
   }, [item.id, hasContent])
 
+  const opensFirst = media !== null && item.kind === 'material' && item.opened === false
+  useEffect(() => {
+    if (opensFirst) onOpened?.()
+  }, [opensFirst, onOpened])
+
   const about = (
     <>
       <p className="text-[0.9375rem] text-ink-muted">
         {t('portal.lesson.position', {
           n: number,
           total,
-          purpose: t(PURPOSE_KEY[purpose]),
+          purpose: purposeAndLength(t, item),
         })}
       </p>
       <h2

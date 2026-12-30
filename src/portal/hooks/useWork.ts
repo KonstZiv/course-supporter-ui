@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import type { SubmissionPolicyEntry } from '../types'
-import { fileProblem, togetherProblem, UnreadableFiles, workOf } from '../work'
+import { fileProblem, isArchive, togetherProblem, UnreadableFiles, workOf } from '../work'
 
 /**
  * The files chosen for a task: what is wrong with them, and the file the price
@@ -22,7 +22,10 @@ export function useWork(policy: SubmissionPolicyEntry | null, single: boolean, c
   const problemOf = (file: File) => {
     if (!checked) return null
     if (unreadable.includes(file)) return t('portal.files.changed')
-    return fileProblem(language, file, single ? [file] : files, policy)
+    const problem = fileProblem(language, file, single ? [file] : files, policy)
+    // Of several it is said once, of all of them.
+    const loose = single && files.length === 1 && !isArchive(file)
+    return problem ?? (loose ? t('portal.files.oneArchive') : null)
   }
   let together = checked ? togetherProblem(language, files, archive, policy) : null
   if (single && files.length > 1) together = t('portal.files.oneArchive')

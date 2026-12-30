@@ -395,6 +395,30 @@ describe('a test', () => {
     expect(ticked()).toEqual(BEGUN)
   })
 
+  it('gone to another step and back before a refusal: the answers are there on the next visit', async () => {
+    let refuse!: () => void
+    api.submitTest.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = () => reject(new TypeError('Failed to fetch'))
+      }),
+    )
+    const router = await load('q1')
+    for (const name of ['б) друга 1', 'а) перша 2']) fireEvent.click(box(name))
+    fireEvent.change(language(), { target: { value: 'eng' } })
+    fireEvent.click(screen.getByRole('button', { name: /Надіслати відповіді/ }))
+    await waitFor(() => expect(api.submitTest).toHaveBeenCalled())
+    for (const step of ['h1', 'q1']) {
+      await act(() => router.navigate(`/${T}/courses/r/lessons/n1/${step}`))
+      await screen.findByRole('heading', { level: 2, name: NAME[step] })
+    }
+    await screen.findByRole('checkbox', { name: 'а) перша 1' })
+    expect(ticked()).toEqual(NONE)
+    await act(async () => refuse())
+    await load('q1')
+    expect(ticked()).toEqual([false, true, true, false])
+    expect(language()).toHaveValue('eng')
+  })
+
   it('on a phone the whole row of an answer is a target for a finger', async () => {
     await load('q1')
     expect(box('а) перша 1').closest('label')).toHaveClass('flex', 'max-lg:min-h-11')

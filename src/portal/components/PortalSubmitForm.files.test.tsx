@@ -379,6 +379,34 @@ describe('said before sending, without asking the server', () => {
     }
   })
 
+  // One loose file used to reach the server, which takes a project as an archive only.
+  it.each(['main.py', 'звіт.docx', 'Makefile'])('a project is an archive, not %s', async (name) => {
+    const ONE = 'Проєкт, будь ласка, здавайте одним архівом: .zip або .tar.gz.'
+    await openForm('project')
+    choose(file(name))
+    expect(within(rowOf(name)).getByText(ONE)).toBeVisible()
+    await act(async () => {})
+    expect(send()).toBeDisabled()
+    fireEvent.submit(input().closest('form')!)
+    await act(async () => {})
+    expect(priced()).toEqual([])
+    expect(submitTask).not.toHaveBeenCalled()
+    for (const archive of ['work.zip', 'work.tar.gz', 'WORK.TGZ', 'Dockerfile.zip']) {
+      choose(file(archive))
+      expect(within(rowOf(archive)).queryByText(ONE)).toBeNull()
+      await waitFor(() => expect(send()).toBeEnabled())
+    }
+  })
+
+  it('what is wrong with a file is read out with its own row', async () => {
+    await openForm()
+    choose(file('main.py'), file('звіт.docx'), file('photo.png'))
+    const cross = (name: string) => screen.getByRole('button', { name: `Прибрати ${name}` })
+    expect(cross('звіт.docx')).toHaveAccessibleDescription(DOCUMENT)
+    expect(cross('photo.png')).toHaveAccessibleDescription(FORMAT)
+    expect(cross('main.py')).not.toHaveAttribute('aria-describedby')
+  })
+
   // So is one the server opens by its name; the portal itself asks for .env.example,
   // in place of a file of secrets.
   it('a file without an extension is the server’s to judge', async () => {

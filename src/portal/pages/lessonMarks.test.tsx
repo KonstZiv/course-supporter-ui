@@ -1,0 +1,573 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import type { PortalMaterialItem, PortalMaterialTreeNode, PortalSubmissionOverlay } from '../types'
+
+// What is done of a lesson and what each of its steps is for, as the student sees
+// it: beside the step, in the list a phone opens and on the course page. Through
+// the real router; the requests are mocked.
+
+const api = vi.hoisted(() => ({
+  me: vi.fn(),
+  courseMaterials: vi.fn(),
+  material: vi.fn(),
+  submissions: vi.fn(),
+  testStructure: vi.fn(),
+  estimateTask: vi.fn(),
+  submissionPolicy: vi.fn(),
+  languages: vi.fn(),
+  billingOutlook: vi.fn(),
+}))
+vi.mock('../api/portalClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/portalClient')>()
+  return { ...actual, portalApi: { ...actual.portalApi, ...api } }
+})
+
+import { PortalApp } from '../App'
+import { PortalApiError } from '../api/portalClient'
+import { usePortalSession } from '../stores/session'
+
+const T = '019eda80-67ea-7060-b4c4-9dc85761690e'
+const COURSE = `/${T}/courses/r`
+const LESSON = `${COURSE}/lessons`
+
+type More = Partial<PortalMaterialItem>
+
+const material = (id: string, more: More = {}): PortalMaterialItem => ({
+  id,
+  kind: 'material',
+  label: `Назва ${id}`,
+  source_type: 'video',
+  order: 0,
+  task_type: null,
+  base: null,
+  overlay: null,
+  test_form: false,
+  purpose: null,
+  opened: false,
+  ...more,
+})
+const read = (id: string, more: More = {}) => material(id, { opened: true, ...more })
+
+const NOTHING_SENT: PortalSubmissionOverlay = { presentation: null, last: null, best: null }
+const attempt = (score: number, passed: boolean) => ({
+  score,
+  verdict: { passed, correctness: 'partially_correct' },
+})
+/** Attempts reviewed: the best by its score and the last one. */
+const reviewed = (best: [number, boolean], last = best): PortalSubmissionOverlay => ({
+  presentation: { state: 'reviewed', reason_code: null },
+  best: attempt(...best),
+  last: attempt(...last),
+})
+const task = (id: string, task_type: string, more: More = {}) =>
+  material(id, { kind: 'task', task_type, source_type: 'text', overlay: NOTHING_SENT, ...more })
+const test_ = (id: string, more: More = {}) =>
+  task(id, 'test', { test_form: true, pass_threshold: 80, ...more })
+
+const section = (id: string, documents: PortalMaterialItem[], children: PortalMaterialTreeNode[] = []) =>
+  ({ id, title: `Заняття ${id}`, order: 0, default_language: null, documents, children })
+const course = (...children: PortalMaterialTreeNode[]): PortalMaterialTreeNode => ({
+  ...section('r', [], children),
+  title: 'Python Starter',
+  default_language: 'ukr',
+})
+/** A course of one lesson. */
+const given = (...documents: PortalMaterialItem[]) =>
+  api.courseMaterials.mockResolvedValue(course(section('n1', documents)))
+
+const VIDEO = { kind: 'file' as const, url: 'https://example.com/lesson.mp4', slide_urls: null }
+
+async function openAt(address: string) {
+  const router = createMemoryRouter([{ path: '*', element: <PortalApp /> }], {
+    initialEntries: [address],
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByRole('heading', { level: 1 })
+  await act(async () => {})
+  return router
+}
+const openStep = (id: string, lesson = 'n1') => openAt(`${LESSON}/${lesson}/${id}`)
+
+const stepList = () => screen.getByRole('navigation', { name: 'Кроки заняття' })
+const step = (id: string) => within(stepList()).getByRole('link', { name: new RegExp(`Назва ${id}\\b`) })
+/** The number of a step, in its circle. */
+const circle = (id: string) => within(step(id)).getByText(/^\d+$/)
+const ticks = (el: Element) => el.querySelectorAll('svg.lucide-check').length
+const COUNTER = /^(Пройдено \d|Заняття пройдено)/
+/** The words of the counter and how far its bar is. */
+const counter = (within_: HTMLElement = document.body) => {
+  const words = within(within_).queryByText(COUNTER)
+  const bar = words?.nextElementSibling?.firstElementChild as HTMLElement | undefined
+  return words && [words.textContent, bar?.style.width]
+}
+
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true
+}
+HTMLDialogElement.prototype.close = function () {
+  this.open = false
+  this.dispatchEvent(new Event('close'))
+}
+
+const scrollTo = vi.fn()
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  scrollTo.mockReset()
+  window.scrollTo = scrollTo as typeof window.scrollTo
+  Element.prototype.scrollIntoView = vi.fn()
+  for (const mock of Object.values(api)) mock.mockReset()
+  api.me.mockResolvedValue({ interface_language: null })
+  api.material.mockResolvedValue(VIDEO)
+  api.submissions.mockResolvedValue([])
+  api.languages.mockResolvedValue({ items: [], total: 0 })
+  api.submissionPolicy.mockResolvedValue({ policies: {} })
+  api.testStructure.mockResolvedValue({ version: 'v1', accepting_answers: true, questions: [] })
+  api.estimateTask.mockResolvedValue({
+    price_units: 0,
+    available_units: 0,
+    enough: true,
+    missing_units: 0,
+    charging_enabled: false,
+    basis: 'typical',
+    paid_by: 'self',
+  })
+  api.billingOutlook.mockResolvedValue({
+    reviews_left: null,
+    warning: null,
+    expiring_soon: null,
+    paid_by: 'self',
+  })
+  usePortalSession.getState().setSession({
+    token: 'jwt',
+    tenantId: T,
+    studentId: '019edaa5-1111-7000-8000-000000000001',
+    displayName: 'Олена',
+  })
+})
+
+describe('how much of a lesson is done', () => {
+  it('a material opened, a test and homework passed; the number of a step is as it was', async () => {
+    given(
+      read('m1'),
+      material('m2'),
+      test_('t1', { overlay: reviewed([100, true]) }),
+      task('h1', 'task', { overlay: reviewed([22, false]) }),
+    )
+    await openStep('m1')
+    expect(counter()).toEqual(['Пройдено 2 з 4 кроків', '50%'])
+    expect(screen.getByText('Крок 1 з 4. Навчальне відео')).toBeInTheDocument()
+  })
+
+  it('nothing done yet; one step only', async () => {
+    given(task('h1', 'task'))
+    await openStep('h1')
+    expect(counter()).toEqual(['Пройдено 0 з 1 кроку', '0%'])
+  })
+
+  // A required criterion not met holds back a higher score.
+  it.each([
+    ['the best attempt is the one passed', reviewed([100, true], [40, false])],
+    ['the best is held back, the last has passed', reviewed([90, false], [80, true])],
+    [
+      'passed, and a new attempt is under review',
+      {
+        presentation: { state: 'in_progress' as const, reason_code: null },
+        best: attempt(100, true),
+        last: { score: null, verdict: null },
+      },
+    ],
+  ])('homework: %s', async (_, overlay) => {
+    given(material('m1'), task('h1', 'task', { overlay }))
+    await openStep('m1')
+    expect(counter()).toEqual(['Пройдено 1 з 2 кроків', '50%'])
+    expect(circle('h1')).toHaveClass('bg-forest')
+    expect(ticks(step('h1'))).toBe(1)
+  })
+
+  it('optional steps and the files of a task are not counted, and the words say so', async () => {
+    given(
+      read('m1'),
+      material('m2'),
+      task('x1', 'task', { purpose: 'extra_homework', overlay: reviewed([90, true]) }),
+      read('f1', { purpose: 'task_data', source_type: 'code' }),
+    )
+    await openStep('m1')
+    expect(counter()).toEqual(["Пройдено 1 з 2 обов'язкових кроків", '50%'])
+    // Each has a mark of its own all the same.
+    expect(step('x1')).toHaveTextContent('90/100 · зараховано')
+    expect(step('f1')).toHaveTextContent('відкрито')
+  })
+
+  it('all that is required is done: the lesson is, whatever is left of the rest', async () => {
+    given(read('m1'), task('x1', 'task', { purpose: 'extra_homework' }))
+    await openStep('m1')
+    expect(counter()).toEqual(['Заняття пройдено, вітаємо!', '100%'])
+    expect(step('x1')).toHaveTextContent('Не здано')
+  })
+
+  it('a lesson of optional steps only has nothing to count', async () => {
+    given(read('f1', { purpose: 'task_data' }), task('x1', 'task', { purpose: 'extra_homework' }))
+    await openStep('f1')
+    expect(counter()).toBeNull()
+  })
+
+  describe('several projects: one of them is to be done', () => {
+    const projects = (...overlays: PortalSubmissionOverlay[]) =>
+      overlays.map((overlay, i) => task(`p${i + 1}`, 'project', { overlay }))
+
+    it('none submitted: one step to go, each says it is not submitted', async () => {
+      given(read('m1'), ...projects(NOTHING_SENT, NOTHING_SENT, NOTHING_SENT))
+      await openStep('m1')
+      expect(counter()).toEqual(["Пройдено 1 з 2 обов'язкових кроків", '50%'])
+      expect(within(stepList()).getAllByText('Не здано')).toHaveLength(3)
+    })
+
+    it('one submitted: the others are not owed, though it has not passed', async () => {
+      given(read('m1'), ...projects(NOTHING_SENT, reviewed([40, false]), NOTHING_SENT))
+      await openStep('m1')
+      expect(counter()).toEqual(["Пройдено 1 з 2 обов'язкових кроків", '50%'])
+      expect(within(stepList()).queryByText('Не здано')).toBeNull()
+      expect(step('p2')).toHaveTextContent('40/100 · не зараховано')
+    })
+
+    it('one more, for those who wish, is not one of them', async () => {
+      given(
+        read('m1'),
+        ...projects(NOTHING_SENT, reviewed([95, true])),
+        task('p9', 'project', { purpose: 'extra_homework' }),
+      )
+      await openStep('m1')
+      expect(within(step('p1')).queryByText('Не здано')).toBeNull()
+      expect(within(step('p9')).getByText('Не здано')).toBeInTheDocument()
+    })
+
+    it('one passed: the lesson is done, and only that one is marked', async () => {
+      given(read('m1'), ...projects(NOTHING_SENT, reviewed([95, true]), reviewed([40, false])))
+      await openStep('m1')
+      expect(counter()).toEqual(['Заняття пройдено, вітаємо!', '100%'])
+      expect(circle('p2')).toHaveClass('bg-forest')
+      expect(circle('p1')).not.toHaveClass('bg-forest')
+      expect(within(stepList()).queryByText('Не здано')).toBeNull()
+    })
+
+    it('homework beside them is owed as before', async () => {
+      given(task('h1', 'task'), ...projects(reviewed([95, true]), NOTHING_SENT))
+      await openStep('h1')
+      expect(step('h1')).toHaveTextContent('Не здано')
+      expect(step('p2')).not.toHaveTextContent('Не здано')
+    })
+  })
+
+  it('a nested section is counted with its lesson', async () => {
+    api.courseMaterials.mockResolvedValue(
+      course(section('n1', [read('m1')], [section('n1a', [read('m2'), material('m3')])])),
+    )
+    await openStep('m1')
+    expect(counter()).toEqual(['Пройдено 2 з 3 кроків', `${(2 / 3) * 100}%`])
+  })
+
+  it('on a phone stands at the top of the list of steps', async () => {
+    given(read('m1'), material('m2'))
+    await openStep('m1')
+    fireEvent.click(screen.getByRole('button', { name: 'Усі 2 кроки заняття' }))
+    const list = await screen.findByRole('dialog', { name: 'Кроки заняття' })
+    expect(counter(list)).toEqual(['Пройдено 1 з 2 кроків', '50%'])
+    const [first] = within(list).getAllByRole('link')
+    expect(
+      within(list).getByText(COUNTER).compareDocumentPosition(first!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('on the course page stands under the name of every lesson; its materials are marked too', async () => {
+    api.courseMaterials.mockResolvedValue(
+      course(
+        section('n1', [read('m1'), material('m2')]),
+        section('n2', [read('m3')]),
+        section('n3', [task('p1', 'project', { overlay: reviewed([50, false]) }), task('p2', 'project')]),
+        section('n4', []),
+      ),
+    )
+    await openAt(COURSE)
+    expect(screen.getAllByText(COUNTER).map((el) => el.textContent)).toEqual([
+      'Пройдено 1 з 2 кроків',
+      'Заняття пройдено, вітаємо!',
+      "Пройдено 0 з 1 обов'язкового кроку",
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Заняття n1 2 кроки' }))
+    expect(screen.getByRole('link', { name: /Назва m1/ })).toHaveTextContent('відкрито')
+    expect(screen.getByRole('link', { name: /Назва m2/ })).not.toHaveTextContent('відкрито')
+    fireEvent.click(screen.getByRole('button', { name: 'Заняття n3 2 кроки' }))
+    expect(screen.queryByText('Не здано')).toBeNull()
+  })
+
+  it('a server that does not say what was opened: no counter and no such mark', async () => {
+    given(
+      material('m1', { opened: undefined }),
+      test_('t1', { opened: undefined, overlay: reviewed([100, true]) }),
+    )
+    await openStep('m1')
+    expect(counter()).toBeNull()
+    expect(step('m1')).not.toHaveTextContent('відкрито')
+    expect(step('t1')).toHaveTextContent('100/100 · складено')
+    await openAt(COURSE)
+    expect(counter()).toBeNull()
+  })
+})
+
+describe('the mark of a step', () => {
+  it('a material: a green circle with its number, a tick and the word', async () => {
+    given(material('m1'), read('m2'), material('m3'))
+    await openStep('m1')
+    expect(step('m2')).toHaveTextContent('відкрито')
+    expect(ticks(step('m2'))).toBe(1)
+    expect(circle('m2')).toHaveTextContent('2')
+    expect(circle('m2')).toHaveClass('bg-forest')
+    for (const id of ['m1', 'm3']) {
+      expect(step(id)).not.toHaveTextContent('відкрито')
+      expect(ticks(step(id))).toBe(0)
+      expect(circle(id)).not.toHaveClass('bg-forest')
+    }
+  })
+
+  it('the step now open has its mark too', async () => {
+    given(read('m1'), material('m2'))
+    await openStep('m1')
+    expect(step('m1')).toHaveAttribute('aria-current', 'step')
+    expect(step('m1')).toHaveTextContent('відкрито')
+    expect(ticks(step('m1'))).toBe(1)
+    expect(circle('m1')).toHaveTextContent('1')
+  })
+
+  it.each<[string, PortalMaterialItem, string, number]>([
+    ['a test passed', test_('s1', { overlay: reviewed([90, true]) }), '90/100 · складено', 1],
+    ['a test not passed', test_('s1', { overlay: reviewed([20, false]) }), '20/100 · не зараховано', 0],
+    ['homework passed', task('s1', 'task', { overlay: reviewed([90, true]) }), '90/100 · зараховано', 1],
+    [
+      'homework whose best score is held back, passed since',
+      task('s1', 'task', { overlay: reviewed([90, false], [80, true]) }),
+      '80/100 · зараховано',
+      1,
+    ],
+    ['homework not passed', task('s1', 'task', { overlay: reviewed([90, false]) }), '90/100 · не зараховано', 0],
+    ['homework not submitted', task('s1', 'task'), 'Не здано', 0],
+  ])('%s', async (_, item, words, count) => {
+    given(material('m1'), item)
+    await openStep('m1')
+    expect(within(step('s1')).getByText(words)).toBeInTheDocument()
+    expect(ticks(step('s1'))).toBe(count)
+  })
+
+  it('a test without a pass mark: the score and the tick, no word of passing', async () => {
+    given(material('m1'), test_('t1', { pass_threshold: null, overlay: reviewed([40, true]) }))
+    await openStep('m1')
+    expect(within(step('t1')).getByText('40/100')).toBeInTheDocument()
+    expect(ticks(step('t1'))).toBe(1)
+    expect(step('t1')).not.toHaveTextContent(/складено|зараховано/)
+    expect(counter()).toEqual(['Пройдено 1 з 2 кроків', '50%'])
+  })
+})
+
+describe('what a step is for', () => {
+  it.each<[string, PortalMaterialItem, string]>([
+    ['lecture_video', material('s1'), 'Навчальне відео'],
+    ['short_test', test_('s1'), 'Короткий тест'],
+    ['slides', material('s1', { source_type: 'presentation' }), 'Презентація'],
+    ['notes', material('s1', { source_type: 'presentation' }), 'Конспект'],
+    ['lesson_test', test_('s1'), 'Тест до заняття'],
+    ['homework', task('s1', 'task'), "Домашнє завдання, обов'язкове"],
+    ['extra_homework', task('s1', 'task'), 'Додаткове завдання, за бажанням'],
+    ['task_data', material('s1', { source_type: 'code' }), 'Файл до завдання'],
+    ['a code of a later server', task('s1', 'project'), 'Проєкт'],
+    // A name every object has is not a purpose.
+    ['constructor', material('s1', { source_type: 'text' }), 'Текст'],
+  ])('the author said %s', async (purpose, item, words) => {
+    given(material('m1'), { ...item, purpose })
+    await openStep('m1')
+    expect(within(step('s1')).getByText(words)).toBeInTheDocument()
+  })
+
+  it.each<[string, More, string]>([
+    ['a video', { duration_sec: 725 }, 'Навчальне відео, 12 хв'],
+    ['a video, rounded up', { duration_sec: 750 }, 'Навчальне відео, 13 хв'],
+    ['shorter than a minute', { duration_sec: 14 }, 'Навчальне відео, 1 хв'],
+    ['one question', { kind: 'task', task_type: 'test', question_count: 1 }, 'Тест, 1 питання'],
+    ['three questions', { kind: 'task', task_type: 'test', question_count: 3 }, 'Тест, 3 питання'],
+    ['twelve questions', { kind: 'task', task_type: 'test', question_count: 12 }, 'Тест, 12 питань'],
+    ['one slide', { source_type: 'presentation', slide_count: 1 }, 'Презентація, 1 слайд'],
+    ['23 slides', { source_type: 'presentation', slide_count: 23 }, 'Презентація, 23 слайди'],
+    ['five slides', { source_type: 'presentation', slide_count: 5 }, 'Презентація, 5 слайдів'],
+    ['the author’s word too', { purpose: 'notes', slide_count: 5 }, 'Конспект, 5 слайдів'],
+    ['the server does not know', { duration_sec: null, slide_count: null, question_count: null }, 'Навчальне відео'],
+    ['a test with nothing in it yet', { kind: 'task', task_type: 'test', question_count: 0 }, 'Тест'],
+    ['an older server', {}, 'Навчальне відео'],
+  ])('how long it is: %s', async (_, more, words) => {
+    given(material('m1', { label: 'Перший' }), material('s1', more))
+    await openStep('m1')
+    expect(within(step('s1')).getByText(words)).toBeInTheDocument()
+  })
+
+  it('stands by the number of the step; the way on names it without how long it is', async () => {
+    given(
+      material('m1', { purpose: 'lecture_video', duration_sec: 660 }),
+      test_('t1', { purpose: 'short_test', question_count: 3 }),
+    )
+    await openStep('m1')
+    expect(screen.getByText('Крок 1 з 2. Навчальне відео, 11 хв')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Далі: короткий тест' })).toBeInTheDocument()
+  })
+
+  it('a presentation called notes opens as a presentation', async () => {
+    api.material.mockResolvedValue({ kind: 'slides', url: null, slide_urls: ['https://example.com/1.webp'] })
+    given(material('m1', { source_type: 'presentation', purpose: 'notes' }))
+    await openStep('m1')
+    expect(await screen.findByRole('img')).toHaveAttribute('src', 'https://example.com/1.webp')
+  })
+
+  it('a task called a file of the task has its place to submit all the same', async () => {
+    given(task('h1', 'task', { purpose: 'task_data' }))
+    await openStep('h1')
+    expect(screen.getByLabelText('Вибрати файли')).toBeInTheDocument()
+  })
+
+  it('the hint for a newcomer goes by what the materials are', async () => {
+    given(
+      material('m1', { purpose: 'lecture_video' }),
+      test_('t1', { purpose: 'short_test' }),
+      task('h1', 'task', { purpose: 'homework' }),
+    )
+    await openStep('m1')
+    expect(screen.getByText(/^Проходьте кроки по порядку/)).toBeInTheDocument()
+  })
+
+  it.each<[string, PortalMaterialItem, string | null]>([
+    ['a test with a pass mark', test_('s1'), 'Щоб скласти тест, потрібно набрати 80 зі 100.'],
+    ['a test without one', test_('s1', { pass_threshold: null }), null],
+    ['homework: its score is not the whole of it', task('s1', 'task', { pass_threshold: 60 }), null],
+  ])('what it takes to pass: %s', async (_, item, words) => {
+    given(material('m1'), item)
+    await openStep('m1')
+    const found = within(stepList()).queryByText(/^Щоб скласти тест/)
+    expect(found?.textContent ?? null).toBe(words)
+  })
+})
+
+describe('a material opened for the first time', () => {
+  const marked = () => course(section('n1', [read('m1'), material('m2')]))
+
+  it('the course is read again, once, and nothing on the page begins anew', async () => {
+    given(material('m1'), material('m2'))
+    let answer!: (tree: PortalMaterialTreeNode) => void
+    api.courseMaterials
+      .mockResolvedValueOnce(course(section('n1', [material('m1'), material('m2')])))
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await openStep('m1')
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+    const video = document.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(step('m1')).not.toHaveTextContent('відкрито')
+    scrollTo.mockClear()
+    await act(async () => answer(marked()))
+    expect(step('m1')).toHaveTextContent('відкрито')
+    expect(counter()).toEqual(['Пройдено 1 з 2 кроків', '50%'])
+    expect(document.querySelector('video')).toBe(video)
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(screen.queryByText('Завантаження…')).toBeNull()
+    expect(api.material.mock.calls).toEqual([['m1']])
+    expect(api.courseMaterials).toHaveBeenCalledTimes(2)
+  })
+
+  it('opened before: the course is not read again', async () => {
+    given(read('m1'), read('m2'))
+    const router = await openStep('m1')
+    await act(() => router.navigate(`${LESSON}/n1/m2`))
+    await act(() => router.navigate(`${LESSON}/n1/m1`))
+    await act(async () => {})
+    expect(api.material).toHaveBeenCalledTimes(3)
+    expect(api.courseMaterials).toHaveBeenCalledTimes(1)
+  })
+
+  it('a mark the server failed to keep is asked for once, on another visit neither', async () => {
+    given(material('m1'), read('m2'))
+    const router = await openStep('m1')
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+    await act(() => router.navigate(`${LESSON}/n1/m2`))
+    await act(() => router.navigate(`${LESSON}/n1/m1`))
+    await act(async () => {})
+    expect(api.material).toHaveBeenCalledTimes(3)
+    expect(api.courseMaterials).toHaveBeenCalledTimes(2)
+  })
+
+  it('the course could not be read again: the page stands as it was, without a word', async () => {
+    api.courseMaterials
+      .mockResolvedValueOnce(course(section('n1', [material('m1')])))
+      .mockRejectedValue(new PortalApiError(503, 'x'))
+    await openStep('m1')
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(screen.queryByText('Не вдалося завантажити матеріали курсу.')).toBeNull()
+    expect(document.querySelector('video')).not.toBeNull()
+  })
+
+  it.each<[string, PortalMaterialItem, () => void]>([
+    ['an older server', material('m1', { opened: undefined }), () => {}],
+    ['a task, which is not marked so', task('m1', 'task'), () => {}],
+    [
+      'the material was not given',
+      material('m1'),
+      () => api.material.mockRejectedValue(new PortalApiError(404, 'x')),
+    ],
+  ])('%s: the course is not read again', async (_, item, arrange) => {
+    arrange()
+    given(item)
+    await openStep('m1')
+    await act(async () => {})
+    expect(api.material).toHaveBeenCalledTimes(1)
+    expect(api.courseMaterials).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a material the author has moved to another lesson', () => {
+  const moved = () =>
+    course(section('n1', [material('m1')]), section('n2', [read('m5')], [section('n2a', [read('m9')])]))
+
+  it.each([
+    ['from a lesson that is still there', 'n1'],
+    ['from a lesson that is gone', 'gone'],
+  ])('its old link leads to it, %s', async (_, lesson) => {
+    api.courseMaterials.mockResolvedValue(moved())
+    const router = await openAt(`${LESSON}/${lesson}/m9`)
+    expect(await screen.findByRole('heading', { level: 2, name: 'Назва m9' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Заняття n2' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(`${LESSON}/n2/m9`)
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(api.material.mock.calls).toEqual([['m9']])
+  })
+
+  it('to a place outside the lessons', async () => {
+    api.courseMaterials.mockResolvedValue({ ...moved(), documents: [read('m0')] })
+    const router = await openAt(`${LESSON}/n1/m0`)
+    expect(router.state.location.pathname).toBe(`${LESSON}/r/m0`)
+  })
+
+  it('while the student is on it: the step stays until they leave it', async () => {
+    api.courseMaterials
+      .mockResolvedValueOnce(course(section('n1', [material('m1'), material('m9')])))
+      .mockResolvedValue(moved())
+    const router = await openStep('m9')
+    await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(router.state.location.pathname).toBe(`${LESSON}/n1/m9`)
+    expect(screen.getByRole('heading', { level: 1, name: 'Заняття n1' })).toBeInTheDocument()
+    expect(api.material).toHaveBeenCalledTimes(1)
+  })
+
+  it('one that is nowhere in the course is not available', async () => {
+    api.courseMaterials.mockResolvedValue(moved())
+    await openAt(`${LESSON}/n1/gone`)
+    expect(screen.getByText('Матеріал недоступний.')).toBeInTheDocument()
+  })
+})
