@@ -36,7 +36,14 @@ function afterFailure(reason: string, compose: 'first' | 'again'): CriteriaState
     case 'composition_error':
       return { message: 'panel.criteria.state.failed', admin: true }
     default:
-      return { message: 'panel.criteria.status.unknown', admin: true }
+      // Over a list in force «there is no list now» would be untrue.
+      return {
+        message:
+          compose === 'again'
+            ? 'panel.criteria.state.failed'
+            : 'panel.criteria.status.unknown',
+        admin: true,
+      }
   }
 }
 
