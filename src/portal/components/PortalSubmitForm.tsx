@@ -144,8 +144,12 @@ export function PortalSubmitForm({
   const responseLanguage = language || courseLanguage || null
   const estimate = useReviewEstimate(taskId, work, responseLanguage)
   const { refresh: askPrice, shown } = estimate
-  // The price the server refused as out of date.
-  const [outdated, setOutdated] = useState<number | null>(null)
+  // The price the server refused as out of date, and the work it was the price of.
+  const [outdated, setOutdated] = useState<{
+    price: number
+    work: typeof work
+    language: string | null
+  } | null>(null)
   // Files that cannot be sent have no price.
   const cost: CostView = unfit
     ? { kind: 'nothing' }
@@ -309,7 +313,7 @@ export function PortalSubmitForm({
       say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
       const changed = priceChanged(err)
       if (changed !== null) {
-        setOutdated(shown)
+        if (shown !== null) setOutdated({ price: shown, work, language: responseLanguage })
         estimate.repriced(changed)
       }
       onNotSent?.()
@@ -335,10 +339,13 @@ export function PortalSubmitForm({
         })
 
   // The new price is said once it is on screen; while it is asked for, nothing is.
+  // The price of another language, chosen while the work was on its way, is no change.
   let words = message
-  if (outdated !== null && estimate.outcome.status === 'pending') words = ''
-  else if (outdated !== null && shown !== null && shown > outdated) {
-    words = priceGrew(uiLanguage, outdated, shown)
+  if (outdated?.work === work && outdated?.language === responseLanguage) {
+    if (estimate.outcome.status === 'pending') words = ''
+    else if (shown !== null && shown > outdated.price) {
+      words = priceGrew(uiLanguage, outdated.price, shown)
+    }
   }
 
   const tone =
@@ -392,7 +399,7 @@ export function PortalSubmitForm({
           onChange={(e) => {
             setChosenLanguage(e.target.value)
             draft.keep({ language: e.target.value })
-            if (outdated !== null) say('idle') // the price of another language is no change
+            if (outdated !== null) say('idle')
           }}
           className={clsx('input', !isTest && 'xl:px-2.5')}
         >

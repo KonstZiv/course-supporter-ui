@@ -327,6 +327,24 @@ describe('the price has grown', () => {
     expect(named()).toEqual(['115', '90'])
   })
 
+  it('nor is a dearer language chosen meanwhile a price that has grown', async () => {
+    const door = deferred<never>()
+    submitTask.mockReturnValueOnce(door.promise)
+    estimateTask.mockImplementation((_, __, lang) => Promise.resolve(price(lang === 'eng' ? 300 : 115)))
+    await openForm()
+    await choose('main.py')
+    await press()
+    fireEvent.change(language(), { target: { value: 'eng' } })
+    await settle()
+    await act(async () => door.reject(grown(122)))
+    expect(screen.getByText(CARD('300 юнітів'))).toBeVisible()
+    expect(screen.queryByText(/ціна перевірки змінилася/)).toBeNull()
+    // But that the work is not taken is said.
+    expect(screen.getByText(FAILED)).toBeVisible()
+    await press()
+    expect(named()).toEqual(['115', '300'])
+  })
+
   it.each([
     ['another file', () => choose('other.py')],
     [
