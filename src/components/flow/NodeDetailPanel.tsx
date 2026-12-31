@@ -18,6 +18,7 @@ import { UploadConfirmDialog } from '../ui/UploadConfirmDialog'
 import { ProjectBaseSection } from './ProjectBaseSection'
 import { sourceTypeMeta } from '../../utils/sourceTypeIcon'
 import { documentLabel, documentSource } from '../../utils/documentLabel'
+import { asksPurpose, purposeKey } from '../../utils/materialPurpose'
 import { newTestPath, testEditorPath } from '../../utils/testAddress'
 import { criteriaEditorPath } from '../../utils/criteriaAddress'
 import { authoredRejectionMessage } from '../../utils/apiError'
@@ -54,6 +55,7 @@ import {
   AudioLines,
   File as FileIcon,
   ListChecks,
+  Database,
   Loader2,
   Link2,
   AlertCircle,
@@ -70,7 +72,7 @@ import type {
 } from '../../types/api'
 
 const iconMap: Record<string, typeof FileText> = {
-  FileText, Video, FileImage, Globe, AudioLines, ListChecks, File: FileIcon,
+  FileText, Video, FileImage, Globe, AudioLines, ListChecks, Database, File: FileIcon,
 }
 
 const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
@@ -662,7 +664,12 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             // not say (an older backend, an unread state).
             const testChips = isTest ? testStateChips(language, mat.test_state) : []
             const source = documentSource(mat)
-            const kindLine = source ? `${meta.label} · ${source}` : meta.label
+            const forWhat = purposeKey(mat.purpose)
+            const purpose = forWhat ? t(forWhat) : null
+            // What it is for, then what it is; the same word is not said twice.
+            const kindLine = [purpose !== meta.label && purpose, meta.label, source]
+              .filter(Boolean)
+              .join(' · ')
             // A test written in the system already says «Тест» as its kind.
             const taskTypeLabel = mat.task_type
               ? t(TASK_TYPE_KEYS[mat.task_type])
@@ -829,7 +836,8 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                       </button>
                     )
                   })}
-                  {!isTest && (mat.state === 'error' || mat.state === 'ready') && (
+                  {!isTest && mat.source_type !== 'data' &&
+                    (mat.state === 'error' || mat.state === 'ready') && (
                     <button
                       onClick={() => handleRetry(mat)}
                       disabled={pricingId === mat.id}
@@ -852,7 +860,11 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                   <button
                     onClick={() => setRenaming(mat)}
                     className="p-1.5 rounded-lg hover:bg-navy-pale transition-colors"
-                    title={t('panel.flow.detail.renameHint')}
+                    title={t(
+                      asksPurpose(mat)
+                        ? 'panel.flow.detail.namePurposeHint'
+                        : 'panel.flow.detail.renameHint',
+                    )}
                   >
                     <Pencil size={14} className="text-navy" />
                   </button>

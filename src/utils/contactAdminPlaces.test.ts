@@ -22,6 +22,7 @@ describe('contactAdminPlaces', () => {
     const EXPECTED_COUNTS: Record<string, number> = {
       'panel.flow.detail.startProcessingFailed': 1,
       'panel.flow.contextMenu.renameFailed': 1,
+      'panel.flow.detail.saveChangesFailed': 1,
       'panel.testRefusals.screenedText.promptInjection': 1,
       'panel.testRefusals.screenedText.other': 1,
       'panel.ingestErrors.pipelineFailure': 1,

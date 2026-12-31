@@ -9,6 +9,7 @@ import {
   AudioLines,
   FileCode,
   ListChecks,
+  Database,
   File as FileIcon,
 } from 'lucide-react'
 import type {
@@ -30,7 +31,7 @@ import { sourceTypeMeta } from '../../utils/sourceTypeIcon'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 
 // Icon-name → component, curated to keep the bundle small (same pattern as
-// NodeDetailPanel). Total over the seven names sourceTypeMeta can return; anything
+// NodeDetailPanel). Total over the names sourceTypeMeta can return; anything
 // else falls to the generic file icon.
 const ICON_BY_NAME: Record<string, typeof FileIcon> = {
   Video,
@@ -40,6 +41,7 @@ const ICON_BY_NAME: Record<string, typeof FileIcon> = {
   AudioLines,
   FileCode,
   ListChecks,
+  Database,
   File: FileIcon,
 }
 

@@ -3,8 +3,14 @@ import { ApiError } from '../../api/client'
 import { documentsApi } from '../../api/documents'
 import { useT } from '../../i18n/LanguageContext'
 import type { MessageKey } from '../../i18n/translate'
-import type { AuthoredDocumentSummary } from '../../types/api'
+import type { AuthoredDocumentSummary, MaterialPurpose } from '../../types/api'
 import { documentLabel } from '../../utils/documentLabel'
+import {
+  asksPurpose,
+  isNotCounted,
+  purposeKey,
+  purposeOptions,
+} from '../../utils/materialPurpose'
 import { ContactAdmin } from '../ui/ContactAdmin'
 import { Modal } from '../ui/Modal'
 
@@ -17,21 +23,24 @@ interface MaterialNameDialogProps {
   onSaved: () => Promise<void>
 }
 
-const SAVE_FAILED = 'panel.flow.contextMenu.renameFailed'
+const NAME_FAILED = 'panel.flow.contextMenu.renameFailed'
+const CHANGES_FAILED = 'panel.flow.detail.saveChangesFailed'
 
-function refusalKey(err: unknown): MessageKey {
-  if (!(err instanceof ApiError)) return SAVE_FAILED
+/** ``failed`` is what is said when the refusal is not about the name. */
+function refusalKey(err: unknown, renamed: boolean, failed: MessageKey): MessageKey {
+  // A purpose sent alone leaves the name out of it, whatever the status.
+  if (!renamed || !(err instanceof ApiError)) return failed
   if (err.status === 422) return 'panel.flow.detail.nameNotOneLine'
   const detail = (err.body as { detail?: { code?: unknown } } | null)?.detail
   return err.status === 400 && detail?.code === 'SECURITY_REJECTED'
     ? 'panel.flow.detail.nameForbiddenCharacters'
-    : SAVE_FAILED
+    : failed
 }
 
 /**
- * The author's own name for a material. An empty field gives the name back to
- * the platform; a test written in the system has no summary to be named by, so
- * it always keeps one.
+ * The author's own name for a material, and what it is for. An empty name gives
+ * it back to the platform; a test written in the system has no summary to be
+ * named by, so it always keeps one. Only what changed is sent.
  *
  * Mounted while open: the field starts from the material it was opened for,
  * and a re-read of the tree does not touch what the author is typing.
@@ -46,7 +55,11 @@ export function MaterialNameDialog({
   const t = useT()
   const hintId = useId()
   const errorId = useId()
+  const purposeId = useId()
+  const purposeHintId = useId()
   const [name, setName] = useState(material.title ?? '')
+  const stored: string = material.purpose ?? ''
+  const [purpose, setPurpose] = useState(stored)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<MessageKey | null>(null)
 
@@ -63,6 +76,14 @@ export function MaterialNameDialog({
     .join(' ')
   const canSave = !saving && (title !== null || !isTest)
 
+  const asks = asksPurpose(material)
+  const failedKey = asks ? CHANGES_FAILED : NAME_FAILED
+  const offered: string[] = purposeOptions(material)
+  // A stored one the kind does not offer stays in sight: the server allows it.
+  const options = stored && !offered.includes(stored) ? [...offered, stored] : offered
+  // A refusal about the name stands by the field, any other above the buttons.
+  const nameRefused = error !== null && error !== CHANGES_FAILED
+
   // Not while a save is on its way: its answer would have nowhere to show.
   function close() {
     if (!saving) onClose()
@@ -71,12 +92,22 @@ export function MaterialNameDialog({
   async function save(event: FormEvent) {
     event.preventDefault()
     if (!canSave) return
+    const renamed = title !== (material.title?.trim() || null)
+    const repurposed = purpose !== stored
+    if (!renamed && !repurposed) {
+      onClose()
+      return
+    }
     setError(null)
     setSaving(true)
     try {
-      await documentsApi.update(material.id, { title })
+      await documentsApi.update(material.id, {
+        ...(renamed && { title }),
+        // What differs from the stored one is a code of the list, or none.
+        ...(repurposed && { purpose: (purpose || null) as MaterialPurpose | null }),
+      })
     } catch (err) {
-      setError(refusalKey(err))
+      setError(refusalKey(err, renamed, failedKey))
       setSaving(false)
       return
     }
@@ -84,15 +115,40 @@ export function MaterialNameDialog({
     await onSaved()
   }
 
+  const refusal = error && (
+    <div className="space-y-2 mt-2">
+      <p id={errorId} className="text-coral text-sm" role="alert">
+        {t(error)}
+      </p>
+      {(error === NAME_FAILED || error === CHANGES_FAILED) && (
+        <ContactAdmin
+          message={t(error)}
+          context={{
+            course: courseTitle,
+            section: sectionTitle,
+            material: documentLabel(material),
+          }}
+          fallback="after-click"
+        />
+      )}
+    </div>
+  )
+
   return (
-    <Modal open onClose={close} title={t('panel.flow.detail.nameTitle')}>
+    <Modal
+      open
+      onClose={close}
+      title={t(
+        asks ? 'panel.flow.detail.namePurposeTitle' : 'panel.flow.detail.nameTitle',
+      )}
+    >
       <form onSubmit={(event) => void save(event)}>
         <input
           type="text"
           className="input"
           aria-label={t('panel.flow.detail.nameTitle')}
-          aria-describedby={error ? `${errorId} ${hintId}` : hintId}
-          aria-invalid={error !== null}
+          aria-describedby={nameRefused ? `${errorId} ${hintId}` : hintId}
+          aria-invalid={nameRefused}
           placeholder={
             isTest ? undefined : documentLabel({ ...material, title: null })
           }
@@ -105,27 +161,44 @@ export function MaterialNameDialog({
           readOnly={saving}
           autoFocus
         />
-        {error && (
-          <div className="space-y-2 mt-2">
-            <p id={errorId} className="text-coral text-sm" role="alert">
-              {t(error)}
-            </p>
-            {error === SAVE_FAILED && (
-              <ContactAdmin
-                message={t(error)}
-                context={{
-                  course: courseTitle,
-                  section: sectionTitle,
-                  material: documentLabel(material),
-                }}
-                fallback="after-click"
-              />
-            )}
-          </div>
-        )}
+        {nameRefused && refusal}
         <p id={hintId} className="text-sm text-ink-muted mt-2 mb-4">
           {hint}
         </p>
+        {asks && (
+          <div className="mb-4">
+            <label htmlFor={purposeId} className="block text-sm font-medium text-ink mb-1">
+              {t('panel.flow.detail.purposeLabel')}
+            </label>
+            <select
+              id={purposeId}
+              className="input"
+              aria-describedby={purposeHintId}
+              value={purpose}
+              onChange={(event) => {
+                setPurpose(event.target.value)
+                setError(null)
+              }}
+              disabled={saving}
+            >
+              <option value="">{t('panel.flow.detail.purposeNone')}</option>
+              {options.map((code) => {
+                const key = purposeKey(code)
+                return (
+                  <option key={code} value={code}>
+                    {key ? t(key) : code}
+                  </option>
+                )
+              })}
+            </select>
+            <p id={purposeHintId} className="text-sm text-ink-muted mt-2">
+              {t('panel.flow.detail.purposeSeen')}
+              {isNotCounted(purpose) && ` ${t('panel.flow.detail.purposeNotCounted')}`}
+            </p>
+            {!nameRefused && refusal}
+          </div>
+        )}
+        {!asks && !nameRefused && refusal}
         <div className="flex justify-end gap-2">
           <button
             type="button"

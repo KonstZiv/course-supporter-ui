@@ -243,8 +243,11 @@ export function FlowContextMenu({ position, onClose, onGenerate }: Props) {
       const documents = await documentsApi.list(position.nodeId)
       // Only a failed material is started again (answer 23.2): a ready one is
       // refused without force, which this item does not send. A test is never
-      // processed, so it is never failed and falls out here too.
-      failed = documents.filter((doc) => doc.state === 'error')
+      // processed, so it is never failed and falls out here too; a data file
+      // the server refuses to process at all.
+      failed = documents.filter(
+        (doc) => doc.state === 'error' && doc.source_type !== 'data',
+      )
       if (failed.length === 0) {
         setProcessNotice({ kind: 'nothing_failed' })
         return
