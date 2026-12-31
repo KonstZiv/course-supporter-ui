@@ -13,7 +13,7 @@ import type { ComposePrice } from '../utils/composePrice'
  * what is busy with other work: each place gives its own words.
  */
 export type ComposeProblem =
-  | { kind: 'insufficientUnits'; price: number; available: number }
+  | { kind: 'insufficientUnits'; short: { price: number; available: number } | null }
   | { kind: 'taskNotReady' }
   | { kind: 'noAccess' }
   | { kind: 'tooManyRequests' }

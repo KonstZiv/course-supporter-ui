@@ -550,6 +550,21 @@ describe('criteria page — refusals', () => {
     expect(button(priced(COMPOSE, 38))).toBeEnabled()
   })
 
+  it('402 without the numbers still says it is the units, and how to buy', async () => {
+    serve(empty())
+    await renderPage()
+
+    await composeAndFail(refusal(402, 'insufficient_units', ''))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Юнітів не вистачає. Ми ще нічого не запускали й не списували.',
+    )
+    expect(
+      screen.getByRole('link', { name: 'Купити юніти' }),
+    ).toHaveAttribute('href', '/billing')
+    expect(screen.queryByText(/Спробуйте ще раз/)).toBeNull()
+  })
+
   it('409 price_changed: the window stays with the new price, which the next press sends', async () => {
     serve(empty())
     await renderPage()

@@ -152,7 +152,8 @@ export function criteriaRefusal(body: unknown): CriteriaRefusal | null {
 
 /** A refusal to compose that says something about the price or the task. */
 export type ComposeRefusal =
-  | { kind: 'insufficientUnits'; price: number; available: number }
+  /** ``short`` holds the numbers, when the answer names them. */
+  | { kind: 'insufficientUnits'; short: { price: number; available: number } | null }
   /** Composing costs more than was shown; `price` is null when unknown. */
   | { kind: 'priceChanged'; price: number | null }
   /** The task is taken by other work. */
@@ -169,9 +170,14 @@ export function composeRefusal(err: unknown): ComposeRefusal | null {
   const price = numbers?.price_units
   if (err.status === 402) {
     const available = numbers?.available_units
-    return typeof price === 'number' && typeof available === 'number'
-      ? { kind: 'insufficientUnits', price, available }
-      : null
+    // A 402 is about the units with or without the numbers.
+    return {
+      kind: 'insufficientUnits',
+      short:
+        typeof price === 'number' && typeof available === 'number'
+          ? { price, available }
+          : null,
+    }
   }
   if (err.status === 409) {
     if (detail?.code === 'price_changed') {
