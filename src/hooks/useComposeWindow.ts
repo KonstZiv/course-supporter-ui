@@ -9,7 +9,7 @@ import type { ComposePrice } from '../utils/composePrice'
 
 /** What a composing or a keeping could not do. */
 export type ComposeProblem =
-  | { kind: 'insufficientUnits'; price: number; available: number }
+  | { kind: 'insufficientUnits'; short: { price: number; available: number } | null }
   | { kind: 'taskNotReady' }
   | { kind: 'noAccess' }
   | { kind: 'tooManyRequests' }

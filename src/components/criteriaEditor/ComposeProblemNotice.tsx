@@ -37,12 +37,14 @@ export function ComposeProblemNotice({
       <AlertCircle size={18} className="text-coral shrink-0 mt-0.5" />
       <div className="space-y-2 min-w-0 flex-1">
         <p role="alert" className="text-sm break-words">
-          {problem.kind === 'insufficientUnits'
-            ? t('panel.criteria.compose.short', {
-                n: formatNumber(language, problem.price),
-                available: formatNumber(language, problem.available),
-              })
-            : t(WORDS[problem.kind])}
+          {problem.kind !== 'insufficientUnits'
+            ? t(WORDS[problem.kind])
+            : problem.short
+              ? t('panel.criteria.compose.short', {
+                  n: formatNumber(language, problem.short.price),
+                  available: formatNumber(language, problem.short.available),
+                })
+              : t('panel.criteria.compose.shortUncounted')}
         </p>
         {problem.kind === 'insufficientUnits' && (
           <p className="text-sm">

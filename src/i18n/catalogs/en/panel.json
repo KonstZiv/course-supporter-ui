@@ -843,6 +843,7 @@
   "panel.criteria.compose.reviewed": "Work already reviewed by these criteria: {n}. For students who submit again, the remarks will start afresh.",
   "panel.criteria.compose.authorEdit": "The criteria with your edits are in force now. The new ones will appear next to them; to put them in force, please discard your edits.",
   "panel.criteria.compose.short": "There are not enough units: up to {n} are needed and {available} are available. We have not started or deducted anything yet.",
+  "panel.criteria.compose.shortUncounted": "There are not enough units. We have not started or deducted anything yet.",
   "panel.criteria.compose.priceChanged": "The price of composing has changed: it was {count, plural, one {up to {shown} unit} other {up to {shown} units}}, now it is up to {price}. We have not started or deducted anything yet. If the new price suits you, please press the button again.",
   "panel.criteria.node.heading": "Criteria",
   "panel.criteria.node.missing": "Assignments without criteria: {n}. Please compose them before students start submitting.",
