@@ -18,6 +18,7 @@ const READ_OR_WATCHED: readonly PortalSourceType[] = [
   'text',
   'web',
   'code',
+  'data',
 ]
 
 export function kindOf(item: Fields): Kind {
@@ -41,6 +42,8 @@ const BY_KIND: Record<Kind, MessageKey> = {
   text: 'portal.lesson.purpose.text',
   web: 'portal.lesson.purpose.web',
   code: 'portal.lesson.purpose.code',
+  // The server gives a data file its purpose; without one no task is known for it.
+  data: 'portal.lesson.purpose.material',
   test: 'portal.lesson.purpose.test',
   homework: 'portal.lesson.purpose.homework',
   project: 'portal.lesson.purpose.project',

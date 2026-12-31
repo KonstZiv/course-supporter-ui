@@ -431,6 +431,68 @@ describe('said before sending, without asking the server', () => {
     expect(screen.queryByText(/завеликі/)).toBeNull()
   })
 
+  describe('one too large for the archive of several', () => {
+    const WORDS =
+      'Цей файл завеликий, щоб здати його разом з іншими: можна до 5,0 МБ. Будь ласка, зменшіть його або здайте окремо.'
+    const capped = (max_member_bytes?: number) => {
+      const kind = { max_bytes: 10 * MB, accept: ACCEPT, archive_only: false, max_member_bytes }
+      const policies = { test: kind, short_task: kind, task: kind, project: { ...kind, archive_only: true } }
+      vi.mocked(portalApi.submissionPolicy).mockResolvedValue({ policies })
+    }
+
+    it('said under it alone, and nothing is asked or sent', async () => {
+      capped(5 * MB)
+      await openForm()
+      choose(sized('data.csv', 5 * MB + 1), file('main.py'), sized('fits.csv', 1 * MB))
+      expect(within(rowOf('data.csv')).getByText(WORDS)).toBeVisible()
+      expect(screen.getAllByText(WORDS)).toHaveLength(1)
+      await act(async () => {})
+      expect(send()).toBeDisabled()
+      expect(priced()).toEqual([])
+      fireEvent.submit(send().closest('form')!)
+      await act(async () => {})
+      expect(submitTask).not.toHaveBeenCalled()
+      // The way on it speaks of: without the others.
+      fireEvent.click(screen.getByRole('button', { name: 'Прибрати main.py' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Прибрати fits.csv' }))
+      expect(screen.queryByText(WORDS)).toBeNull()
+      await waitFor(() => expect(send()).toBeEnabled())
+    })
+
+    it('one without an extension too', async () => {
+      capped(5 * MB)
+      await openForm()
+      choose(sized('Makefile', 6 * MB), file('main.py'))
+      expect(within(rowOf('Makefile')).getByText(WORDS)).toBeVisible()
+    })
+
+    it('exactly as large as may be is not', async () => {
+      capped(5 * MB)
+      await openForm()
+      choose(sized('data.csv', 5 * MB), file('main.py'))
+      expect(screen.queryByText(WORDS)).toBeNull()
+    })
+
+    it.each([
+      ['alone', 5 * MB, ['data.csv']],
+      ['an older server, which does not say', undefined, ['data.csv', 'main.py']],
+    ])('%s: as it was', async (_, max, names_) => {
+      capped(max)
+      await openForm()
+      choose(...names_.map((name) => (name === 'data.csv' ? sized(name, 6 * MB) : file(name))))
+      expect(screen.queryByText(/завеликий/)).toBeNull()
+      await waitFor(() => expect(send()).toBeEnabled())
+    })
+
+    it('a project is one archive: its own cap alone', async () => {
+      capped(5 * MB)
+      await openForm('project')
+      choose(sized('work.zip', 6 * MB))
+      expect(screen.queryByText(/завеликий/)).toBeNull()
+      await waitFor(() => expect(send()).toBeEnabled())
+    })
+  })
+
   it('one too large: the words it had', async () => {
     await openForm()
     choose(sized('a.csv', 11 * MB))

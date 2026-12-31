@@ -234,6 +234,7 @@
   "portal.files.archiveAlone": "An archive is submitted on its own, without other files. Please remove the other files, or add them to the archive.",
   "portal.files.changed": "It looks like the file has changed since you chose it. Please choose it again.",
   "portal.files.tooLargeTogether": "Together these files are too large: you can send up to {max}. Please try removing what is not needed.",
+  "portal.files.tooLargeForSeveral": "This file is too large to be submitted together with others: up to {max}. Please make it smaller, or submit it on its own.",
   "portal.work.submit": "Submit your work",
   "portal.work.submitAgain": "Submit again",
   "portal.work.send": "Send for review",
