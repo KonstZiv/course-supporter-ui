@@ -1379,7 +1379,7 @@ export interface CriteriaView {
   previous_criteria?: boolean
   /** Works reviewed by the list in force. */
   reviewed_submissions?: number
-  /** The price of composing now and its cap; depends on the hour. */
+  /** The price of composing and its cap: no more is deducted. */
   compose_price_units?: number | null
   /** Whether composing is deducted from the author's package. */
   charging_enabled?: boolean

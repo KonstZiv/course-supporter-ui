@@ -284,6 +284,24 @@ describe('criteria page — states', () => {
     },
   )
 
+  it('composing again failed for a reason unknown here: write to us, the list stays', async () => {
+    serve(
+      ready({
+        again_reason_code: 'new_reason' as CriteriaView['again_reason_code'],
+        input_changed: true,
+      }),
+    )
+    await renderPage()
+
+    expect(screen.getByText(TEXT.failed)).toBeInTheDocument()
+    expect(screen.queryByText(TEXT.unknown)).toBeNull()
+    expect(screen.getByText(criterion.text)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Написати адміністраторові/ }),
+    ).toBeInTheDocument()
+    expect(queryButton(/Скласти/)).toBeNull()
+  })
+
   it('the guide or the description changed: the text and «Скласти заново»', async () => {
     serve(ready({ input_changed: true }))
     await renderPage()
