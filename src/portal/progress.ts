@@ -78,10 +78,13 @@ export function progressOf({ steps }: Lesson): Progress | null {
   return { done, total, partial: total < items.length }
 }
 
+// One that was not taken for review leaves the student where they were.
+const NOT_TAKEN: string[] = ['not_opened', 'not_an_attempt']
+
+const isSubmitted = ({ overlay }: PortalMaterialItem) =>
+  !!overlay?.presentation && (!!overlay.best || !NOT_TAKEN.includes(overlay.presentation.state))
+
 /** Whether another project of the lesson is submitted, so that this one is not owed. */
 export function isSpared({ steps }: Lesson, item: PortalMaterialItem): boolean {
-  return (
-    isChoice(item) &&
-    steps.some(({ item: other }) => isChoice(other) && !!other.overlay?.presentation)
-  )
+  return isChoice(item) && steps.some(({ item: other }) => isChoice(other) && isSubmitted(other))
 }

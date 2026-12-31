@@ -380,7 +380,7 @@ describe('said before sending, without asking the server', () => {
   })
 
   // One loose file used to reach the server, which takes a project as an archive only.
-  it.each(['main.py', 'звіт.docx', 'Makefile'])('a project is an archive, not %s', async (name) => {
+  it.each(['main.py', 'звіт.docx', 'Makefile', 'data.csv.gz'])('a project is an archive, not %s', async (name) => {
     const ONE = 'Проєкт, будь ласка, здавайте одним архівом: .zip або .tar.gz.'
     await openForm('project')
     choose(file(name))
@@ -531,6 +531,13 @@ describe('refused by the server', () => {
       expect(await screen.findByText(SECRETS)).toBeVisible()
       expect(screen.getByText('.env')).toBeVisible()
       expect(screen.queryByText(/немає тексту для перевірки/)).toBeNull()
+    })
+
+    it('files named in a shape not known here: the sentence, and the page stays', async () => {
+      const odd = [null, { path: { name: 'a.png' }, reason: 3 }] as unknown as (typeof secret)[]
+      await refusedWith(refusal('empty_document', [...odd, secret]))
+      expect(await screen.findByText(SECRETS)).toBeVisible()
+      expect(names().slice(0, 2)).toEqual(['main.py', 'run.txt'])
     })
 
     it('files left closed for different reasons: each with its own', async () => {

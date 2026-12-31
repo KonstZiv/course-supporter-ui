@@ -61,14 +61,17 @@ const BY_AUTHOR = new Map<string, MessageKey>([
 
 /** The words for what a step is for: its author's, else by its kind. */
 export function purposeOf(item: Fields & Pick<PortalMaterialItem, 'purpose'>): MessageKey {
-  return BY_AUTHOR.get(item.purpose ?? '') ?? BY_KIND[kindOf(item)]
+  const kind = kindOf(item)
+  // To the author the code says "required"; the student is not to take it for homework.
+  if (kind === 'project' && item.purpose === 'homework') return BY_KIND.project
+  return BY_AUTHOR.get(item.purpose ?? '') ?? BY_KIND[kind]
 }
 
 /** The same with how long the step is, where the server knows it. */
 export function purposeAndLength(t: Translate, item: PortalMaterialItem): string {
   const { duration_sec: seconds, question_count: questions, slide_count: slides } = item
   let length: string | null = null
-  if (seconds != null) {
+  if (seconds) {
     length = t('portal.lesson.minutes', { n: Math.max(1, Math.round(seconds / 60)) })
   } else if (questions) length = t('portal.lesson.questions', { count: questions })
   else if (slides) length = t('portal.lesson.slides', { count: slides })

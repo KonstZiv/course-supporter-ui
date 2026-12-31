@@ -131,11 +131,16 @@ export function doorRefusal(err: unknown): PortalDoorRefusal | null {
 }
 
 // The files a door's refusal is about: left closed, or with a name that is not
-// taken. Empty when it named none.
+// taken. Empty when it named none; what is not a file as it is known here is left
+// out, for the page shows the name and looks the reason up.
 export function refusedFiles(err: unknown): PortalNotOpened[] {
   if (!(err instanceof PortalApiError)) return []
   const { detail } = (err.body ?? {}) as { detail?: { not_opened?: unknown } | null }
-  return Array.isArray(detail?.not_opened) ? (detail.not_opened as PortalNotOpened[]) : []
+  if (!Array.isArray(detail?.not_opened)) return []
+  return (detail.not_opened as (Partial<PortalNotOpened> | null)[]).filter(
+    (file): file is PortalNotOpened =>
+      typeof file?.path === 'string' && typeof file.reason === 'string',
+  )
 }
 
 export interface ReplyRefusal {
