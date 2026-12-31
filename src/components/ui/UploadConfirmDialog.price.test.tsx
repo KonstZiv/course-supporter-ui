@@ -105,7 +105,7 @@ describe('upload dialog — the five rows for one file', () => {
     expect(screen.queryByText(/Орієнтовн/)).toBeNull()
     expect(screen.queryByTestId('price-card')).toBeNull()
     fireEvent.click(upload)
-    expect(onConfirm).toHaveBeenCalledWith('educational', null, false)
+    expect(onConfirm).toHaveBeenCalledWith('educational', null, false, false)
   })
 
   it('2: the request failed → the line, and the upload runs', async () => {

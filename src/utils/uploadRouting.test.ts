@@ -4,6 +4,9 @@ import {
   isVideoUrl,
   VIDEO_EXTENSIONS,
   ALL_UPLOAD_EXTENSIONS,
+  UPLOAD_ACCEPT_ATTR,
+  UPLOAD_DROPZONE_ACCEPT,
+  uploadAs,
 } from './uploadRouting'
 
 // Human drift-guard: a mirror of the backend AUTHORED_POLICY.allowed_extensions
@@ -29,7 +32,44 @@ const BACKEND_ALL = [
   'json', 'xml', 'yaml', 'yml', 'toml', 'sql', // data / config
   'sh', // shell
   'zip', // code project archive
+  'csv', 'geojson', 'log', // data files (course-supporter #835)
 ]
+
+describe('a task’s data file (course-supporter #835)', () => {
+  it('csv, geojson and log are one by their name', () => {
+    for (const ext of ['csv', 'geojson', 'log']) {
+      expect(sourceTypeForExtension(ext)).toBe('data')
+    }
+  })
+
+  it('json and txt are one only when the author declares it', () => {
+    expect(uploadAs('a.json', 'educational', null, false, false).sourceType).toBe('code')
+    expect(uploadAs('a.txt', 'educational', null, false, false).sourceType).toBe('text')
+    expect(uploadAs('a.JSON', 'educational', null, false, true).sourceType).toBe('data')
+    expect(uploadAs('a.py', 'educational', null, false, true).sourceType).toBe('code')
+  })
+
+  it('goes educational and with no task kind, whatever the batch chose', () => {
+    expect(uploadAs('a.CSV', 'methodological', 'project', false, false)).toEqual({
+      sourceType: 'data',
+      role: 'educational',
+      taskType: null,
+    })
+    expect(uploadAs('a.md', 'methodological', 'project', false, true)).toEqual({
+      sourceType: 'text',
+      role: 'methodological',
+      taskType: 'project',
+    })
+  })
+
+  it('every accept list lets the three extensions in', () => {
+    const dropzone = Object.values(UPLOAD_DROPZONE_ACCEPT).flat()
+    for (const dotted of ['.csv', '.geojson', '.log']) {
+      expect(UPLOAD_ACCEPT_ATTR.split(',')).toContain(dotted)
+      expect(dropzone).toContain(dotted)
+    }
+  })
+})
 
 describe('sourceTypeForExtension', () => {
   it('maps all 5 video extensions to video (mov/avi/mkv are NOT text)', () => {
@@ -117,8 +157,8 @@ describe('whitelist drift-guard (mirrors backend AUTHORED_POLICY)', () => {
     expect([...VIDEO_EXTENSIONS].sort()).toEqual([...BACKEND_VIDEO].sort())
   })
 
-  it('ALL_UPLOAD_EXTENSIONS matches the backend allowed_extensions (52)', () => {
+  it('ALL_UPLOAD_EXTENSIONS matches the backend allowed_extensions (55)', () => {
     expect([...ALL_UPLOAD_EXTENSIONS].sort()).toEqual([...BACKEND_ALL].sort())
-    expect(ALL_UPLOAD_EXTENSIONS).toHaveLength(52)
+    expect(ALL_UPLOAD_EXTENSIONS).toHaveLength(55)
   })
 })

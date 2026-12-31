@@ -13,8 +13,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { nodesApi } from '../../api/nodes'
 import {
-  CODE_ELIGIBLE_TEXT_EXTENSIONS,
   sourceTypeForExtension,
+  uploadAs,
   UPLOAD_ACCEPT_ATTR,
 } from '../../utils/uploadRouting'
 import { validateUploadFiles } from '../../utils/uploadValidation'
@@ -316,25 +316,22 @@ export function FlowContextMenu({ position, onClose, onGenerate }: Props) {
       role: MaterialRole,
       taskType: AssignmentType | null,
       asCode: boolean,
+      asData: boolean,
     ) => {
       const files = pendingUpload
       setPendingUpload([])
       const tasks: UploadTask[] = files.map((file) => {
-        const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-        const type =
-          asCode && CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(ext)
-            ? 'code'
-            : sourceTypeForExtension(ext)
+        const sent = uploadAs(file.name, role, taskType, asCode, asData)
         return {
           label: file.name,
           send: (onProgress) =>
             documentsApi.upload(
               position.nodeId,
               file,
-              type,
-              role,
+              sent.sourceType,
+              sent.role,
               null,
-              taskType,
+              sent.taskType,
               onProgress,
             ),
         }

@@ -36,8 +36,8 @@ import { pricePendingText } from '../../utils/priceEstimate'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import type { MessageKey, MessageValues } from '../../i18n/translate'
 import {
-  CODE_ELIGIBLE_TEXT_EXTENSIONS,
   sourceTypeForExtension,
+  uploadAs,
   isVideoUrl,
   UPLOAD_DROPZONE_ACCEPT,
   UPLOAD_ACCEPT_ATTR,
@@ -236,6 +236,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
       role: MaterialRole,
       taskType: AssignmentType | null,
       asCode: boolean,
+      asData: boolean,
     ) => {
       if (!node) return
 
@@ -248,23 +249,17 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
 
       if (filesToUpload.length > 0) {
         const tasks: UploadTask[] = filesToUpload.map((file) => {
-          const ext = file.name.split('.').pop()?.toLowerCase() || ''
-          // Code axis (R6): the author's explicit «Це код» declaration overrides
-          // the text default for code-eligible files only.
-          const type =
-            asCode && CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(ext)
-              ? 'code'
-              : sourceTypeForExtension(ext)
+          const sent = uploadAs(file.name, role, taskType, asCode, asData)
           return {
             label: file.name,
             send: (onProgress) =>
               documentsApi.upload(
                 node.id,
                 file,
-                type,
-                role,
+                sent.sourceType,
+                sent.role,
                 null,
-                taskType,
+                sent.taskType,
                 onProgress,
               ),
           }
