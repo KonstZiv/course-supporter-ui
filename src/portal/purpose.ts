@@ -50,7 +50,7 @@ const BY_KIND: Record<Kind, MessageKey> = {
 
 /** The words for what a step is for: its author's, else by its kind. */
 export function purposeOf(item: Fields & Pick<PortalMaterialItem, 'purpose'>): MessageKey {
-  return purposeKey(item.purpose) ?? BY_KIND[kindOf(item)]
+  return purposeKey(item.purpose, item.task_type) ?? BY_KIND[kindOf(item)]
 }
 
 /** The same with how long the step is, where the server knows it. */

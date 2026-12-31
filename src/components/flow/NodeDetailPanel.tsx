@@ -657,6 +657,8 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             // A test is written, never processed: no phase to show, nothing
             // to reprocess, and its role is fixed (decisions 13 and 19).
             const isTest = mat.source_type === 'test_object'
+            // A data file is handed out, never processed; always educational.
+            const isData = mat.source_type === 'data'
             const isTextTask =
               mat.task_type === 'short_task' ||
               mat.task_type === 'task' ||
@@ -666,7 +668,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             // not say (an older backend, an unread state).
             const testChips = isTest ? testStateChips(language, mat.test_state) : []
             const source = documentSource(mat)
-            const forWhat = purposeKey(mat.purpose)
+            const forWhat = purposeKey(mat.purpose, mat.task_type)
             const purpose = forWhat ? t(forWhat) : null
             // What it is for, then what it is; the same word is not said twice.
             const kindLine = [purpose !== meta.label && purpose, meta.label, source]
@@ -711,7 +713,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                         {chip.label}
                       </Chip>
                     ))}
-                    {!isTest && (
+                    {!isTest && !isData && (
                       <button
                         onClick={() => handleToggleRole(mat)}
                         className={`
@@ -726,7 +728,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                         {isMethodological ? t('panel.flow.detail.roleMethodological') : t('panel.flow.detail.roleEducational')}
                       </button>
                     )}
-                    {taskTypeLabel && taskTypeLabel !== meta.label && (
+                    {taskTypeLabel && taskTypeLabel !== meta.label && taskTypeLabel !== purpose && (
                       <Chip tone="neutral">{taskTypeLabel}</Chip>
                     )}
                     {isTest && (
@@ -838,8 +840,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                       </button>
                     )
                   })}
-                  {!isTest && mat.source_type !== 'data' &&
-                    (mat.state === 'error' || mat.state === 'ready') && (
+                  {!isTest && !isData && (mat.state === 'error' || mat.state === 'ready') && (
                     <button
                       onClick={() => handleRetry(mat)}
                       disabled={pricingId === mat.id}

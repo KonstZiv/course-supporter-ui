@@ -7,7 +7,6 @@ import { documentsApi } from '../../api/documents'
 import { nodesApi } from '../../api/nodes'
 import { ApiError } from '../../api/client'
 import { useCourseStore } from '../../stores/course'
-import { translate } from '../../i18n/translate'
 import { purposeOf } from '../../portal/purpose'
 import { purposeKey } from '../../utils/materialPurpose'
 import type {
@@ -32,6 +31,7 @@ const NAME_FAILED =
   'Не вдалося зберегти назву — спробуйте ще раз. Якщо повториться, напишіть нам.'
 const LENGTH = 'Назва має бути в один рядок, від 1 до 200 знаків.'
 const RETRY = 'Перезапустити обробку (force)'
+const ROLE = 'Натисніть щоб змінити тип'
 
 const NOTES: AuthoredDocumentSummary = {
   id: 'doc-1',
@@ -150,10 +150,13 @@ describe('the window of a material — what it offers', () => {
     ['an uploaded test', { task_type: 'test' }, TEST_WORDS],
     ['a short task', { task_type: 'short_task' }, HOMEWORK_WORDS],
     ['a task', { task_type: 'task' }, HOMEWORK_WORDS],
-    ['a project', { task_type: 'project' }, HOMEWORK_WORDS],
+    [
+      'a project: the required one is called what the student reads',
+      { task_type: 'project' },
+      ['Не вказано', 'Проєкт', 'Додаткове завдання, за бажанням'],
+    ],
     ['a text', {}, OTHER_WORDS],
     ['a video', { source_type: 'video' }, OTHER_WORDS],
-    ['a data file', DATA, OTHER_WORDS],
   ])('%s', (_, over, expected) => {
     const { list } = openWindow({ ...NOTES, ...over })
     expect(words(list)).toEqual(expected)
@@ -178,6 +181,13 @@ describe('the window of a material — what it offers', () => {
     expect(words(list)).toEqual([...OTHER_WORDS, 'Інше призначення'])
   })
 
+  it('promises a data file no name made from its content', () => {
+    renderPanel(DATA)
+    fireEvent.click(screen.getByTitle(OPEN_NAME))
+    const field = within(screen.getByRole('dialog')).getByRole('textbox')
+    expect(field).toHaveAccessibleDescription('Цю назву бачать студенти.')
+  })
+
   it('says what the words are for, and when the step is not counted', () => {
     const { dialog, list } = openWindow(NOTES)
     expect(list).toHaveAccessibleDescription(SEEN)
@@ -197,6 +207,7 @@ describe('the window of a material — what it offers', () => {
   it.each<[string, Partial<AuthoredDocumentSummary>]>([
     ['a methodological material', { material_role: 'methodological' }],
     ['a server without the field', { purpose: undefined }],
+    ['a data file: the server says what it is for', DATA],
   ])('%s: the window as before', async (_, over) => {
     update.mockRejectedValue(new TypeError('Failed to fetch'))
     renderPanel({ ...NOTES, ...over })
@@ -321,6 +332,8 @@ describe('the window of a material — what it sends', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(LENGTH)
     expect(list).toHaveValue('notes')
     expect(name).toHaveValue('Нова назва')
+    // The refusal is the name's: the list does not read it out.
+    expect(list).toHaveAccessibleDescription(SEEN)
   })
 
   it('a refusal of the purpose alone does not blame the name', async () => {
@@ -330,6 +343,7 @@ describe('the window of a material — what it sends', () => {
     fireEvent.click(save)
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(FAILED)
+    expect(list).toHaveAccessibleDescription(`${FAILED} ${SEEN}`)
     expect(within(dialog).getByRole('link', { name: /Написати адміністраторові/ })).toBeInTheDocument()
 
     // Another choice is a new try.
@@ -373,15 +387,28 @@ describe('the material row', () => {
     expect(screen.getByText(line)).toBeInTheDocument()
   })
 
-  it('a data file has its own icon and no reprocessing', () => {
+  it('a data file has its own icon, no reprocessing and no role to switch', () => {
     const { container } = renderPanel(DATA)
     expect(container.querySelector('svg.lucide-database')).not.toBeNull()
     expect(screen.queryByTitle(RETRY)).toBeNull()
+    expect(screen.queryByTitle(ROLE)).toBeNull()
   })
 
-  it('a text still has it', () => {
+  it('a project says so once: in the line, not again on a chip', () => {
+    renderPanel({ ...NOTES, task_type: 'project', purpose: 'homework' })
+    expect(screen.getByText('Проєкт · Текст · 01-notes.md')).toBeInTheDocument()
+    expect(screen.queryByText('Проєкт')).toBeNull()
+  })
+
+  it('a project whose line says another thing keeps its chip', () => {
+    renderPanel({ ...NOTES, task_type: 'project', purpose: 'extra_homework' })
+    expect(screen.getByText('Проєкт')).toBeInTheDocument()
+  })
+
+  it('a text still has them', () => {
     renderPanel(NOTES)
     expect(screen.getByTitle(RETRY)).toBeInTheDocument()
+    expect(screen.getByTitle(ROLE)).toBeInTheDocument()
   })
 })
 
@@ -411,20 +438,27 @@ describe('reprocessing a section', () => {
 })
 
 describe('the words', () => {
-  const CODES: MaterialPurpose[] = [
-    'lecture_video',
-    'short_test',
-    'slides',
-    'notes',
-    'lesson_test',
-    'homework',
-    'extra_homework',
-    'task_data',
+  // The task's own type, where it changes the word.
+  const STEPS: [MaterialPurpose, string | null, string][] = [
+    ['lecture_video', null, 'portal.lesson.purpose.lectureVideo'],
+    ['short_test', 'test', 'portal.lesson.purpose.shortTest'],
+    ['slides', null, 'portal.lesson.purpose.slides'],
+    ['notes', null, 'portal.lesson.purpose.notes'],
+    ['lesson_test', 'test', 'portal.lesson.purpose.lessonTest'],
+    ['homework', 'task', 'portal.lesson.purpose.requiredHomework'],
+    ['homework', 'project', 'portal.lesson.purpose.project'],
+    ['extra_homework', 'project', 'portal.lesson.purpose.extraHomework'],
+    ['task_data', null, 'portal.lesson.purpose.taskData'],
   ]
 
-  it.each(CODES)('%s: the panel and the portal read one key', (code) => {
-    const step = { kind: 'material', task_type: null, source_type: 'text', purpose: code } as const
-    expect(purposeKey(code)).toBe(purposeOf(step))
-    expect(translate('uk', purposeKey(code)!)).not.toBe('')
+  it.each(STEPS)('%s of %s: one key for the panel and the portal', (code, taskType, key) => {
+    const step = {
+      kind: taskType ? 'task' : 'material',
+      task_type: taskType,
+      source_type: 'text',
+      purpose: code,
+    } as const
+    expect(purposeKey(code, taskType)).toBe(key)
+    expect(purposeOf(step as Parameters<typeof purposeOf>[0])).toBe(key)
   })
 })

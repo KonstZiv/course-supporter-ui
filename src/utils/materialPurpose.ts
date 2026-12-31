@@ -18,8 +18,17 @@ const WORDS: Record<MaterialPurpose, MessageKey> = {
 
 const BY_CODE = new Map<string, MessageKey>(Object.entries(WORDS))
 
-/** Null without a purpose, and for a code the server added after this version. */
-export function purposeKey(code: string | null | undefined): MessageKey | null {
+/**
+ * The words for a code, by the task type of the material. Null without a
+ * purpose, and for a code the server added after this version. A project's
+ * «homework» reads «project»: to the author the code says "required", the
+ * student is not to take it for homework.
+ */
+export function purposeKey(
+  code: string | null | undefined,
+  taskType?: string | null,
+): MessageKey | null {
+  if (code === 'homework' && taskType === 'project') return 'portal.lesson.purpose.project'
   return BY_CODE.get(code ?? '') ?? null
 }
 
@@ -36,12 +45,17 @@ export function purposeOptions(
 
 /**
  * Whether the author is asked at all: students see no methodological material,
- * and an older server has no such field.
+ * the server itself says what a data file is for, and an older server has no
+ * such field.
  */
 export function asksPurpose(
-  material: Pick<AuthoredDocumentSummary, 'purpose' | 'material_role'>,
+  material: Pick<AuthoredDocumentSummary, 'purpose' | 'material_role' | 'source_type'>,
 ): boolean {
-  return material.purpose !== undefined && material.material_role !== 'methodological'
+  return (
+    material.purpose !== undefined &&
+    material.material_role !== 'methodological' &&
+    material.source_type !== 'data'
+  )
 }
 
 /** A step the student's progress through a lesson does not count. */

@@ -71,7 +71,10 @@ export function MaterialNameDialog({
   const hint = [
     material.material_role !== 'methodological' &&
       t('panel.flow.detail.nameSeenByStudents'),
-    !isTest && t('panel.flow.detail.nameLeftEmpty'),
+    // A data file is never read: nothing would make its name from the content.
+    !isTest &&
+      material.source_type !== 'data' &&
+      t('panel.flow.detail.nameLeftEmpty'),
   ]
     .filter(Boolean)
     .join(' ')
@@ -178,7 +181,9 @@ export function MaterialNameDialog({
             <select
               id={purposeId}
               className="input"
-              aria-describedby={purposeHintId}
+              aria-describedby={
+                error && !nameRefused ? `${errorId} ${purposeHintId}` : purposeHintId
+              }
               value={purpose}
               onChange={(event) => {
                 setPurpose(event.target.value)
@@ -188,7 +193,7 @@ export function MaterialNameDialog({
             >
               <option value="">{t('panel.flow.detail.purposeNone')}</option>
               {options.map((code) => {
-                const key = purposeKey(code)
+                const key = purposeKey(code, material.task_type)
                 return (
                   <option key={code} value={code}>
                     {t(key ?? 'panel.flow.detail.purposeUnknown')}
