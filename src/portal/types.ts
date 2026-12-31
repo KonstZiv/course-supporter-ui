@@ -861,6 +861,14 @@ export interface PortalUnitsShortfall {
   missing_units: number
 }
 
+// The numbers of a 409 ``price_changed`` refusal of a submission: the price has
+// grown above the one shown to the student. A price that did not come is null, and
+// is to be asked for again.
+export interface PortalPriceChanged {
+  price_units: number | null
+  available_units: number | null
+}
+
 // --- Open courses (O-1): enrollment by a course link, login by email ---
 // Backend ``api/routes/portal_join.py`` (schemas ``Join*``, ``PortalCourseJoin*``,
 // ``PortalEmailLogin*`` in ``api/schemas.py``), synced by hand against the

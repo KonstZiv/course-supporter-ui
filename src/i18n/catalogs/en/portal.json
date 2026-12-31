@@ -10,6 +10,7 @@
   "portal.units.ceilingShort": "The exact cost could not be calculated right now. The review will cost no more than {price}, and you have {available}. To submit your work, you need {missing} more.",
   "portal.units.pricedEnough": "Reviewing this assignment costs about {price}. You have {available} available.",
   "portal.units.pricedShort": "The review costs about {price}, and you have {available}. You are {missing} short.",
+  "portal.units.priceChanged": "While you were preparing your work, the price of the review changed: it was up to {shown} units, now it is up to {price}. We have not accepted the work yet, and nothing has been deducted. If the new price suits you, please submit again.",
   "portal.units.testNeedsPackage": "Tests are checked without using units as long as you have something left in a package. You have nothing left right now — to submit a test, buy a package.",
   "portal.units.reviewsLeft": "Enough for about {reviews}.",
   "portal.units.available": "{units} available.",

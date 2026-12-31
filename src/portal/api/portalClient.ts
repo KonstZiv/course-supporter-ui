@@ -52,6 +52,7 @@ import type {
   PortalTestSubmitRequest,
   PortalTouchRequest,
   PortalUnitsShortfall,
+  PortalPriceChanged,
   RecoveryEmailRequest,
   RecoveryEmailResponse,
   RemarkComment,
@@ -490,6 +491,9 @@ export function billingReason(err: unknown): string | null {
 // The code of a submission refused for want of units.
 export const INSUFFICIENT_UNITS = 'insufficient_units'
 
+// The code of a submission refused because its price is above the one shown.
+const PRICE_CHANGED = 'price_changed'
+
 const isCount = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v)
 
@@ -509,4 +513,15 @@ export function unitsShortfall(err: unknown): PortalUnitsShortfall | null {
     return null
   }
   return { price_units, available_units, missing_units }
+}
+
+// The numbers of a 409 ``price_changed`` refusal, or null for any other failure.
+export function priceChanged(err: unknown): PortalPriceChanged | null {
+  if (!(err instanceof PortalApiError) || doorRefusal(err)?.code !== PRICE_CHANGED) return null
+  const { details } = (err.body as { detail: { details?: unknown } }).detail
+  const { price_units, available_units } = (details ?? {}) as Record<string, unknown>
+  return {
+    price_units: isCount(price_units) ? price_units : null,
+    available_units: isCount(available_units) ? available_units : null,
+  }
 }
