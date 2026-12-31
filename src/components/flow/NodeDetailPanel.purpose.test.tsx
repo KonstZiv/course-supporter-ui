@@ -172,10 +172,10 @@ describe('the window of a material — what it offers', () => {
     expect(update).toHaveBeenCalledExactlyOnceWith('doc-1', { title: 'Нова назва' })
   })
 
-  it('keeps a code this version has no words for', () => {
+  it('keeps a code this version has no words for, under words and not the code', () => {
     const { list } = openWindow({ ...NOTES, purpose: 'lab_work' as MaterialPurpose })
     expect(list).toHaveValue('lab_work')
-    expect(words(list)).toEqual([...OTHER_WORDS, 'lab_work'])
+    expect(words(list)).toEqual([...OTHER_WORDS, 'Інше призначення'])
   })
 
   it('says what the words are for, and when the step is not counted', () => {
@@ -255,6 +255,60 @@ describe('the window of a material — what it sends', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(update).not.toHaveBeenCalled()
     expect(getDetail).not.toHaveBeenCalled()
+  })
+
+  it('shows what was saved, and takes it back, when the tree could not be re-read', async () => {
+    getDetail.mockRejectedValue(new TypeError('Failed to fetch'))
+    const { list, name, save } = openWindow(NOTES)
+    fireEvent.change(name, { target: { value: 'Лекція 1' } })
+    fireEvent.change(list, { target: { value: 'notes' } })
+    fireEvent.click(save)
+
+    expect(await screen.findByText('Конспект · Текст · 01-notes.md')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // Back to what the old tree had: it is a change for the server.
+    fireEvent.click(screen.getByTitle(OPEN))
+    const dialog = screen.getByRole('dialog', { name: TITLE })
+    const again = within(dialog).getByRole('combobox', { name: PURPOSE })
+    expect(again).toHaveValue('notes')
+    fireEvent.change(again, { target: { value: '' } })
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Зберегти' }))
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update).toHaveBeenLastCalledWith('doc-1', { title: null, purpose: null })
+  })
+
+  it('after such a save the arrows still wait for the tree', async () => {
+    getDetail.mockRejectedValue(new TypeError('Failed to fetch'))
+    const reorder = vi.spyOn(documentsApi, 'reorder')
+    useCourseStore.setState({
+      tree: {
+        ...nodeWith(NOTES),
+        authored_documents: [NOTES, { ...NOTES, id: 'doc-2', filename: '02.md', order: 1 }],
+      },
+      selectedNodeId: 'node-1',
+      loading: false,
+      error: null,
+    })
+    render(
+      <MemoryRouter>
+        <NodeDetailPanel />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getAllByTitle(OPEN)[0]!)
+    fireEvent.change(screen.getByRole('combobox', { name: PURPOSE }), {
+      target: { value: 'notes' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Зберегти' }))
+    await waitFor(() => expect(getDetail).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(screen.getAllByRole('button', { name: /нижче|вниз/i })[0]!)
+
+    await waitFor(() => expect(getDetail).toHaveBeenCalledTimes(2))
+    expect(reorder).not.toHaveBeenCalled()
   })
 
   it('a refused name keeps the chosen purpose', async () => {

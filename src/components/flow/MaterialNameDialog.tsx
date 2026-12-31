@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
 import { documentsApi } from '../../api/documents'
 import { useT } from '../../i18n/LanguageContext'
+import { useCourseStore } from '../../stores/course'
 import type { MessageKey } from '../../i18n/translate'
 import type { AuthoredDocumentSummary, MaterialPurpose } from '../../types/api'
 import { documentLabel } from '../../utils/documentLabel'
@@ -19,7 +20,7 @@ interface MaterialNameDialogProps {
   courseTitle: string | null
   sectionTitle: string | null
   onClose: () => void
-  /** The name is saved; the window is already closed. */
+  /** The changes are saved; the window is already closed. */
   onSaved: () => Promise<void>
 }
 
@@ -98,19 +99,23 @@ export function MaterialNameDialog({
       onClose()
       return
     }
+    const changes = {
+      ...(renamed && { title }),
+      // What differs from the stored one is a code of the list, or none.
+      ...(repurposed && { purpose: (purpose || null) as MaterialPurpose | null }),
+    }
     setError(null)
     setSaving(true)
     try {
-      await documentsApi.update(material.id, {
-        ...(renamed && { title }),
-        // What differs from the stored one is a code of the list, or none.
-        ...(repurposed && { purpose: (purpose || null) as MaterialPurpose | null }),
-      })
+      await documentsApi.update(material.id, changes)
     } catch (err) {
       setError(refusalKey(err, renamed, failedKey))
       setSaving(false)
       return
     }
+    // Into the tree at once: should the re-read fail, neither the row nor the
+    // next opening of this window shows what was there before.
+    useCourseStore.getState().patchDocument(material.id, changes)
     onClose()
     await onSaved()
   }
@@ -186,7 +191,7 @@ export function MaterialNameDialog({
                 const key = purposeKey(code)
                 return (
                   <option key={code} value={code}>
-                    {key ? t(key) : code}
+                    {t(key ?? 'panel.flow.detail.purposeUnknown')}
                   </option>
                 )
               })}

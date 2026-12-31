@@ -365,6 +365,7 @@
   "panel.flow.detail.namePurposeTitle": "Name and purpose",
   "panel.flow.detail.namePurposeHint": "Change the name and purpose",
   "panel.flow.detail.purposeLabel": "What this material is for",
+  "panel.flow.detail.purposeUnknown": "Another purpose",
   "panel.flow.detail.purposeNone": "Not set",
   "panel.flow.detail.purposeSeen": "Students see these words next to the lesson step. If it is not set, they see only the kind of material.",
   "panel.flow.detail.purposeNotCounted": "This step is not counted when students see how much of the lesson is done.",

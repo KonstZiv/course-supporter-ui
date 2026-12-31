@@ -408,12 +408,14 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
   // A re-read after the server has answered a change. A tree that could not be
   // read is the connection's trouble, which the service banner tells about.
   const reread = useCallback(async () => {
+    // The tree as it is at this moment: a change just saved is already in it.
+    const shown = useCourseStore.getState().tree
     try {
       await refresh()
     } catch {
-      staleTree.current = tree
+      staleTree.current = shown
     }
-  }, [refresh, tree])
+  }, [refresh])
 
   const handleMove = useCallback(
     async (mat: AuthoredDocumentSummary, place: number, step: Step) => {

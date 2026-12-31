@@ -365,6 +365,7 @@
   "panel.flow.detail.namePurposeTitle": "Назва й призначення",
   "panel.flow.detail.namePurposeHint": "Змінити назву й призначення",
   "panel.flow.detail.purposeLabel": "Для чого цей матеріал",
+  "panel.flow.detail.purposeUnknown": "Інше призначення",
   "panel.flow.detail.purposeNone": "Не вказано",
   "panel.flow.detail.purposeSeen": "Ці слова студент бачить біля кроку заняття. Якщо не вказати, побачить лише вид матеріалу.",
   "panel.flow.detail.purposeNotCounted": "Цей крок не враховується, коли студент бачить, скільки заняття пройдено.",
