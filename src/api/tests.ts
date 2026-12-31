@@ -1,5 +1,6 @@
 import { api } from './client'
 import type {
+  TestExplanationsView,
   TestRefusal,
   TestRefusalPlace,
   WrittenTestBody,
@@ -48,6 +49,26 @@ export const testsApi = {
     api.post<WrittenTestPublicationResponse>(
       `/api/v1/tests/${documentId}/publish`,
     ),
+
+  // GET .../explanations → their state by language, for the version in force.
+  explanations: (documentId: string) =>
+    api.get<TestExplanationsView>(`/api/v1/tests/${documentId}/explanations`),
+
+  // POST the same, with the price the author saw (left out when charging is
+  // off) → 202 ordered or already being written, 200 already there.
+  orderExplanations: (
+    documentId: string,
+    language: string,
+    shownPriceUnits?: number,
+  ) => {
+    const query = new URLSearchParams({ language })
+    if (shownPriceUnits !== undefined) {
+      query.set('shown_price_units', String(shownPriceUnits))
+    }
+    return api.post<TestExplanationsView>(
+      `/api/v1/tests/${documentId}/explanations?${query}`,
+    )
+  },
 
   // GET .../yaml → the saved draft as YAML, its title included — text, not
   // JSON.

@@ -7,25 +7,32 @@ import { formatNumber } from '../../utils/units'
 import { NewTabLink } from '../billing/NewTabLink'
 import { ContactAdmin } from '../ui/ContactAdmin'
 
-const WORDS: Record<
+type Words = Record<
   Exclude<ComposeProblem['kind'], 'insufficientUnits'>,
   MessageKey
-> = {
+>
+
+const WORDS: Words = {
   taskNotReady: 'panel.criteria.refusal.taskNotReady',
   noAccess: 'panel.criteria.refusal.noAccess',
   tooManyRequests: 'panel.criteria.refusal.tooManyRequests',
   failed: 'panel.billing.actionFailed',
 }
 
-/** Why nothing was composed or kept, and the next step. */
+/**
+ * Why a paid action was not done (nothing composed or kept, unless `words` says
+ * otherwise for another action), and the next step.
+ */
 export function ComposeProblemNotice({
   problem,
   context,
+  words,
   onClose,
   onRefresh,
 }: {
   problem: ComposeProblem
   context: LetterContext
+  words?: Partial<Words>
   onClose: () => void
   onRefresh: () => void
 }) {
@@ -42,7 +49,7 @@ export function ComposeProblemNotice({
                 n: formatNumber(language, problem.price),
                 available: formatNumber(language, problem.available),
               })
-            : t(WORDS[problem.kind])}
+            : t(words?.[problem.kind] ?? WORDS[problem.kind])}
         </p>
         {problem.kind === 'insufficientUnits' && (
           <p className="text-sm">

@@ -375,6 +375,29 @@ export interface WrittenTestPublicationResponse {
   published: WrittenTestVersion
 }
 
+// The explanations of a test's questions, in the languages students read
+// reviews in (GET /api/v1/tests/{document_id}/explanations).
+export type TestExplanationStatus = 'none' | 'in_progress' | 'ready' | 'failed'
+
+export interface TestExplanationLanguage {
+  language: string
+  course_language: boolean
+  status: TestExplanationStatus
+  failure_code: string | null
+  // What ordering costs, and the most it takes; null when there is nothing to
+  // order or the price cannot be calculated now.
+  price_units: number | null
+}
+
+export interface TestExplanationsView {
+  // The published version the answer is about; null for a test not published.
+  version: number | null
+  explained_by_author: boolean
+  languages: TestExplanationLanguage[]
+  charging_enabled: boolean
+  available_units: number | null
+}
+
 // The draft a test route takes as JSON — the fields of backend
 // ``homework/test_yaml.py`` (``_TEST_FIELDS``, ``_QUESTION_FIELDS``,
 // ``_OPTION_FIELDS``). Creating a test needs its title; a title given on a

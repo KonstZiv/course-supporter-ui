@@ -167,3 +167,31 @@ describe('testRefusal', () => {
     expect(testRefusal(null)).toBeNull()
   })
 })
+
+describe('testsApi — explanations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('reads them by the test', () => {
+    void testsApi.explanations('t1')
+
+    expect(getMock).toHaveBeenCalledWith('/api/v1/tests/t1/explanations')
+  })
+
+  it('orders a language with the price the author saw', () => {
+    void testsApi.orderExplanations('t1', 'eng', 72)
+
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/tests/t1/explanations?language=eng&shown_price_units=72',
+    )
+  })
+
+  it('names no price when none was shown', () => {
+    void testsApi.orderExplanations('t1', 'eng')
+
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/tests/t1/explanations?language=eng',
+    )
+  })
+})
