@@ -1371,6 +1371,70 @@ export interface CriteriaView {
   in_force?: CriteriaInForce | null
   contradictions?: string[]
   concepts?: string[]
+  // Composing by the author. All optional: a server that does not send a field
+  // yet reads as false or null.
+  /** The guide or the section's description changed since the list was composed. */
+  input_changed?: boolean | null
+  /** No list for the task's current text, and the previous one can be kept. */
+  previous_criteria?: boolean
+  /** Works reviewed by the list in force. */
+  reviewed_submissions?: number
+  /** The price of composing now and its cap; depends on the hour. */
+  compose_price_units?: number | null
+  /** Whether composing is deducted from the author's package. */
+  charging_enabled?: boolean
+  /** Students cannot submit because there are no criteria. */
+  submissions_closed?: boolean
+  /** A new list is being composed while the one in force stays. */
+  composing_again?: boolean
+  /** Why the last composing of a new list failed; a code of CriteriaReasonCode. */
+  again_reason_code?: string | null
+  /** The guide is longer than what the Mentor reads. */
+  author_guide_cut?: boolean
+}
+
+// ── Criteria of a section (GET/POST /nodes/{id}/criteria) ──
+
+/** One task of the section or of its subsections. */
+export interface NodeCriteriaTask {
+  document_id: string
+  node_id?: string
+  title?: string
+  task_type?: AssignmentType
+  status: CriteriaStatus
+  reason_code?: CriteriaReasonCode | null
+  input_changed?: boolean | null
+  previous_criteria?: boolean
+  author_edit?: boolean
+  composing_again?: boolean
+  again_reason_code?: string | null
+  submissions_closed?: boolean
+  compose_price_units?: number | null
+}
+
+/** The tasks one press composes for, and the price of all of them. */
+export interface NodeCriteriaBatch {
+  count: number
+  price_units: number | null
+}
+
+export interface NodeCriteriaView {
+  tasks?: NodeCriteriaTask[]
+  missing?: NodeCriteriaBatch
+  changed?: NodeCriteriaBatch
+  /** Tasks still being composed. */
+  composing?: number
+  charging_enabled?: boolean
+  available_units?: number | null
+}
+
+/** Which tasks of a section a press composes for. */
+export type NodeCriteriaScope = 'missing' | 'changed'
+
+export interface NodeCriteriaComposeResponse {
+  queued: string[]
+  skipped: { document_id: string; reason: string }[]
+  price_units: number | null
 }
 
 /**

@@ -1,7 +1,10 @@
-import { api } from './client'
+import { api, ApiError } from './client'
 import type {
   CriteriaOverrideRequest,
   CriteriaView,
+  NodeCriteriaComposeResponse,
+  NodeCriteriaScope,
+  NodeCriteriaView,
 } from '../types/api'
 
 export interface CriteriaCodedRefusal {
@@ -28,14 +31,59 @@ export const criteriaApi = {
   read: (documentId: string) =>
     api.get<CriteriaView>(`/api/v1/documents/${documentId}/criteria`),
 
-  compose: (documentId: string) =>
-    api.post<CriteriaView>(`/api/v1/documents/${documentId}/criteria/compose`),
+  /**
+   * `again` composes anew a list that is in force; `shownPriceUnits` is the
+   * price the author saw — the server refuses when composing costs more.
+   */
+  compose: (
+    documentId: string,
+    {
+      again,
+      shownPriceUnits,
+    }: { again: boolean; shownPriceUnits?: number },
+  ) =>
+    api.post<CriteriaView>(
+      `/api/v1/documents/${documentId}/criteria/compose${query({
+        again: again || undefined,
+        shown_price_units: shownPriceUnits,
+      })}`,
+    ),
+
+  /** Keep the list of the previous text of the task; free. */
+  keep: (documentId: string) =>
+    api.post<CriteriaView>(`/api/v1/documents/${documentId}/criteria/keep`),
+
+  /** The tasks of a section and of its subsections. */
+  readNode: (nodeId: string) =>
+    api.get<NodeCriteriaView>(`/api/v1/nodes/${nodeId}/criteria`),
+
+  composeNode: (
+    nodeId: string,
+    scope: NodeCriteriaScope,
+    shownPriceUnits?: number,
+  ) =>
+    api.post<NodeCriteriaComposeResponse>(
+      `/api/v1/nodes/${nodeId}/criteria/compose${query({
+        scope,
+        shown_price_units: shownPriceUnits,
+      })}`,
+    ),
 
   replace: (documentId: string, body: CriteriaOverrideRequest) =>
     api.put<CriteriaView>(`/api/v1/documents/${documentId}/criteria/override`, body),
 
   reset: (documentId: string) =>
     api.delete<CriteriaView>(`/api/v1/documents/${documentId}/criteria/override`),
+}
+
+/** The query of an address; parameters without a value are left out. */
+function query(params: Record<string, string | number | boolean | undefined>) {
+  const search = new URLSearchParams()
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(name, String(value))
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
 }
 
 function objectOrNull(value: unknown): Record<string, unknown> | null {
@@ -99,5 +147,40 @@ export function criteriaRefusal(body: unknown): CriteriaRefusal | null {
     }
   }
 
+  return null
+}
+
+/** A refusal to compose that says something about the price or the task. */
+export type ComposeRefusal =
+  | { kind: 'insufficientUnits'; price: number; available: number }
+  /** Composing costs more than was shown; `price` is null when unknown. */
+  | { kind: 'priceChanged'; price: number | null }
+  /** The task is taken by other work. */
+  | { kind: 'busy' }
+
+/**
+ * Reader of the 402 and 409 answers of the compose routes, whose `details` is
+ * an object (the price) or a sentence. Null for anything else.
+ */
+export function composeRefusal(err: unknown): ComposeRefusal | null {
+  if (!(err instanceof ApiError)) return null
+  const detail = objectOrNull(objectOrNull(err.body)?.detail)
+  const numbers = objectOrNull(detail?.details)
+  const price = numbers?.price_units
+  if (err.status === 402) {
+    const available = numbers?.available_units
+    return typeof price === 'number' && typeof available === 'number'
+      ? { kind: 'insufficientUnits', price, available }
+      : null
+  }
+  if (err.status === 409) {
+    if (detail?.code === 'price_changed') {
+      return {
+        kind: 'priceChanged',
+        price: typeof price === 'number' ? price : null,
+      }
+    }
+    if (detail?.code === 'GENERATION_IN_PROGRESS') return { kind: 'busy' }
+  }
   return null
 }
