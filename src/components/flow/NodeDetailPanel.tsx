@@ -510,7 +510,7 @@ export function NodeDetailPanel({
   if (!node) return null
 
   return (
-    <div className="w-[380px] bg-white border-l border-canvas-dark/40 flex flex-col h-full overflow-hidden">
+    <div className="w-[380px] bg-white border-l border-canvas-dark/40 flex flex-col h-full overflow-y-auto">
       {/* Header */}
       <div className="p-5 border-b border-canvas-dark/30 flex items-start justify-between">
         <div className="min-w-0 flex-1">
@@ -676,8 +676,9 @@ export function NodeDetailPanel({
         </div>
       )}
 
-      {/* Materials list */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
+      {/* Materials list. Its least height keeps it usable under what stands
+          above: on a short screen the whole panel scrolls instead. */}
+      <div className="flex-1 min-h-[16rem] overflow-y-auto p-4 space-y-2">
         {node.authored_documents.length === 0 ? (
           <p className="text-ink-muted text-sm text-center py-8">
             {t('panel.flow.detail.noDocuments')}
