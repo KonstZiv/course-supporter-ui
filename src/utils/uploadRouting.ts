@@ -136,6 +136,17 @@ export function uploadAs(
 }
 
 /**
+ * A batch in the order it is sent: the data files after the rest. The server
+ * puts each file at the end of the section, and a data file belongs to the task
+ * before it — so it has to land after the task sent with it.
+ */
+export function dataFilesLast(files: readonly File[], asData: boolean): File[] {
+  const isData = (file: File) =>
+    uploadAs(file.name, 'educational', null, false, asData).sourceType === 'data'
+  return [...files.filter((f) => !isData(f)), ...files.filter(isData)]
+}
+
+/**
  * True when a pasted URL should ingest as video (yt-dlp), not web scrape.
  *
  * Matches the youtube / vimeo hosts, or a direct video-file URL (any of the 5

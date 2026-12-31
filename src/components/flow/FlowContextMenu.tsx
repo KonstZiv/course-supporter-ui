@@ -15,6 +15,7 @@ import { nodesApi } from '../../api/nodes'
 import {
   sourceTypeForExtension,
   uploadAs,
+  dataFilesLast,
   UPLOAD_ACCEPT_ATTR,
 } from '../../utils/uploadRouting'
 import { validateUploadFiles } from '../../utils/uploadValidation'
@@ -320,7 +321,7 @@ export function FlowContextMenu({ position, onClose, onGenerate }: Props) {
     ) => {
       const files = pendingUpload
       setPendingUpload([])
-      const tasks: UploadTask[] = files.map((file) => {
+      const tasks: UploadTask[] = dataFilesLast(files, asData).map((file) => {
         const sent = uploadAs(file.name, role, taskType, asCode, asData)
         return {
           label: file.name,

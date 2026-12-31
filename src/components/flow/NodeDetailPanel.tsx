@@ -38,6 +38,7 @@ import type { MessageKey, MessageValues } from '../../i18n/translate'
 import {
   sourceTypeForExtension,
   uploadAs,
+  dataFilesLast,
   isVideoUrl,
   UPLOAD_DROPZONE_ACCEPT,
   UPLOAD_ACCEPT_ATTR,
@@ -248,7 +249,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
       setPendingLink(null)
 
       if (filesToUpload.length > 0) {
-        const tasks: UploadTask[] = filesToUpload.map((file) => {
+        const tasks: UploadTask[] = dataFilesLast(filesToUpload, asData).map((file) => {
           const sent = uploadAs(file.name, role, taskType, asCode, asData)
           return {
             label: file.name,

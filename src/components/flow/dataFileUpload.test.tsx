@@ -220,6 +220,21 @@ describe.each(PLACES)('a data file from %s', (_, pick) => {
     ])
   })
 
+  // The server puts each file at the end of the section, and a data file
+  // belongs to the task before it.
+  it('the data files of a batch are sent after the rest', async () => {
+    pick([file('cities.csv'), file('task.docx'), file('map.geojson')])
+    await opened()
+    fireEvent.click(educational())
+
+    await send()
+    expect((await sent(3)).map(([name]) => name)).toEqual([
+      'task.docx',
+      'cities.csv',
+      'map.geojson',
+    ])
+  })
+
   it('10 MB passes and a byte more is refused before the window', async () => {
     pick([file('fits.csv', 10 * MB), file('big.log', 10 * MB + 1)])
     await opened()
@@ -241,9 +256,9 @@ describe('the upload window and a data file', () => {
 
     await send()
     expect(await sent(3)).toEqual([
+      ['c.py', 'code', 'methodological', null],
       ['a.txt', 'data', 'educational', null],
       ['b.json', 'data', 'educational', null],
-      ['c.py', 'code', 'methodological', null],
     ])
   })
 
