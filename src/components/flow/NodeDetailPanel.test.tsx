@@ -602,7 +602,10 @@ describe('NodeDetailPanel — a test written in the system (task 07c)', () => {
     fireEvent.change(picker, { target: { files: [file] } })
     fireEvent.click(await screen.findByRole('button', { name: 'Тест' }))
     expect(screen.getByText('Тест завжди навчальний.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Завантажити' }))
+    // The button waits for the price; a click before that is lost.
+    const send = screen.getByRole('button', { name: 'Завантажити' })
+    await waitFor(() => expect(send).toBeEnabled())
+    fireEvent.click(send)
 
     expect(
       await screen.findByRole('button', { name: 'Відкрити тест' }),
