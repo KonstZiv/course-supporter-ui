@@ -54,6 +54,7 @@ export function LessonStep({
   onView,
   onOpened,
   onNews,
+  onClosed,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -79,6 +80,8 @@ export function LessonStep({
   onOpened?: () => void
   // The attempts at a test have an outcome the course on screen does not (``newsOf``).
   onNews?: (news: string[]) => void
+  // The task takes no works, and the course on screen does not know it.
+  onClosed?: () => void
   onSubmitted: () => void
 }) {
   const hasContent = item.test_form !== true
@@ -226,6 +229,7 @@ export function LessonStep({
         courseLanguage={courseLanguage}
         view={view}
         onView={onView}
+        onClosed={onClosed}
         onSubmitted={onSubmitted}
       />
     )

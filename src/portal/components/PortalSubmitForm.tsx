@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Loader2, Upload, CheckCircle2, Info, AlertCircle } from 'lucide-react'
 import { clsx } from 'clsx'
-import { portalApi, PortalApiError, refusedFiles, unitsShortfall } from '../api/portalClient'
+import {
+  criteriaNotReady,
+  portalApi,
+  PortalApiError,
+  refusedFiles,
+  unitsShortfall,
+} from '../api/portalClient'
 import type {
   PortalLanguageEntry,
   PortalNotOpened,
@@ -27,7 +33,7 @@ import { RefusedFiles } from './RefusedFiles'
 import { WorkFiles } from './WorkFiles'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 
-type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
+type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error' | 'closed'
 
 // Submission form for a task node (Phase 6 / T4b, c3a). The act of submitting +
 // driving the overlay to pending; the read-path (own attempts, review detail,
@@ -53,6 +59,11 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
 // and the price is not asked again. The comment and the review language outlive a
 // reload (``useDraft``). A test answered with a file has none of this: its form is
 // the browser's own field, as it was.
+//
+// A task whose author has not had its criteria composed takes no works yet: the
+// words say so in place of the form. Told of it with work begun, the form stays with
+// the words beside it and may be sent again: the server judges, and takes nothing
+// for a refusal. The comment is kept either way.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -60,6 +71,8 @@ export function PortalSubmitForm({
   base = null,
   settledIds,
   attempted,
+  closed = false,
+  onClosed,
   onSubmitted,
   onNotSent,
 }: {
@@ -83,6 +96,10 @@ export function PortalSubmitForm({
   // "submit again". Not given for a test answered with a file, whose form keeps
   // the words it had.
   attempted?: boolean
+  // The task takes no works yet, by the course on screen; ``onClosed`` — by the
+  // server, and the course does not know it.
+  closed?: boolean
+  onClosed?: () => void
   onSubmitted: (submissionId: string) => void
   // The work was on its way and is not a new attempt: the form says why, and it
   // may be out of sight by then (``TaskWork`` hides it behind a tab).
@@ -133,7 +150,13 @@ export function PortalSubmitForm({
   // 2026-09-04 on a ukr course. The absence of a choice is no longer the way
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
-  const estimate = useReviewEstimate(taskId, work, responseLanguage)
+  // Decided as the doors close, and not again while the student writes.
+  const [doors, setDoors] = useState({ closed, inPlace: closed })
+  if (closed !== doors.closed) {
+    setDoors({ closed, inPlace: closed && state === 'idle' && files.length === 0 && note === '' })
+    if (!closed && state === 'closed') setState('idle')
+  }
+  const estimate = useReviewEstimate(taskId, doors.inPlace ? undefined : work, responseLanguage)
   const { refresh: askPrice } = estimate
   // Files that cannot be sent have no price.
   const cost: CostView = unfit
@@ -142,6 +165,20 @@ export function PortalSubmitForm({
   useUnitsWait(cost.kind === 'panel' ? cost.threshold : null, estimate.askAgain)
   // The answer is on its way and charging is known to be on: no sending yet.
   const costGated = cost.kind === 'line' && cost.gated
+
+  const noPrice = estimate.outcome.status === 'closed'
+  const refusedAsClosed = state === 'closed' || noPrice
+  const tellClosed = useRef(onClosed)
+  useEffect(() => {
+    tellClosed.current = onClosed
+  }, [onClosed])
+  const closedBefore = useRef(closed)
+  useEffect(() => {
+    const opened = closedBefore.current && !closed
+    closedBefore.current = closed
+    if (opened && noPrice) askPrice()
+    else if (refusedAsClosed && !closed) tellClosed.current?.()
+  }, [refusedAsClosed, noPrice, closed, askPrice])
 
   // The list is a server-side constant, so one fetch per SPA session (the
   // singleton) covers every task the student opens.
@@ -293,7 +330,8 @@ export function PortalSubmitForm({
         onNotSent?.()
         return
       }
-      say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
+      if (criteriaNotReady(err)) say('closed')
+      else say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
       onNotSent?.()
     }
   }
@@ -325,6 +363,8 @@ export function PortalSubmitForm({
   const Icon =
     state === 'success' ? CheckCircle2 : state === 'duplicate' ? Info : AlertCircle
 
+  const notYet = 'rounded-xl bg-navy-pale p-4 text-ink'
+  if (doors.inPlace) return <p className={notYet}>{t('portal.work.notYet')}</p>
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <h3 className="font-display text-lg text-ink">
@@ -432,6 +472,12 @@ export function PortalSubmitForm({
         )}
       </div>
       <div aria-live="polite" className="empty:hidden">
+        {(refusedAsClosed || (closed && state !== 'success')) && state !== 'submitting' && (
+          // Brought into view as the answer to a press alone.
+          <p ref={state === 'closed' ? reveal : undefined} className={notYet}>
+            {t('portal.work.notYet')}
+          </p>
+        )}
         {message && (
           <div
             ref={isTest ? undefined : reveal}

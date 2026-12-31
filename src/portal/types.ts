@@ -189,6 +189,9 @@ export interface PortalMaterialItem {
   duration_sec?: number | null
   slide_count?: number | null
   question_count?: number | null
+  // False — a task that takes no works yet: its author has not had the criteria
+  // composed. A submission is then a 409 ``criteria_not_ready``.
+  accepts_submissions?: boolean
 }
 
 export interface PortalMaterialTreeNode {

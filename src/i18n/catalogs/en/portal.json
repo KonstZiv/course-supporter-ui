@@ -236,6 +236,7 @@
   "portal.files.tooLargeTogether": "Together these files are too large: you can send up to {max}. Please try removing what is not needed.",
   "portal.work.submit": "Submit your work",
   "portal.work.submitAgain": "Submit again",
+  "portal.work.notYet": "The author is still preparing the review for this assignment. You can already work on it; submitting will open a little later. Please check back.",
   "portal.work.send": "Send for review",
   "portal.work.notPassed": "Not passed yet: {score} out of 100",
   "portal.work.threshold": "You need {threshold} to pass. Fix the remarks and submit again.",

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { doorRefusal, portalApi, PortalApiError, refusedFiles } from '../api/portalClient'
+import {
+  criteriaNotReady,
+  doorRefusal,
+  portalApi,
+  PortalApiError,
+  refusedFiles,
+} from '../api/portalClient'
 import { useLanguage } from '../../i18n/LanguageContext'
 import type { Language } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
@@ -8,6 +14,7 @@ import type { PortalReviewEstimate, PortalUnitsShortfall } from '../types'
 
 function failureOf(language: Language, err: unknown): EstimateOutcome {
   if (err instanceof PortalApiError && err.status === 401) return { status: 'silent' }
+  if (criteriaNotReady(err)) return { status: 'closed' }
   // The doors refuse the file: the words the submission would get.
   if (err instanceof PortalApiError && err.status === 422 && doorRefusal(err) !== null) {
     return { status: 'refused', message: submitErrorMessage(language, err), files: refusedFiles(err) }

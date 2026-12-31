@@ -242,6 +242,7 @@ export function PortalLessonPage() {
                 onView={keepView}
                 onOpened={() => handleOpened(open.step.item.id)}
                 onNews={handleNews}
+                onClosed={() => rereadCourse(rootId, true)}
                 onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation

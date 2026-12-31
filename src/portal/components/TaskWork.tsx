@@ -99,6 +99,7 @@ export function TaskWork({
   courseLanguage,
   view: kept,
   onView,
+  onClosed,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -110,6 +111,8 @@ export function TaskWork({
   /** What was open when the student was here last, if they have come back. */
   view?: TaskView
   onView?: (view: TaskView) => void
+  /** The task takes no works, and the course on screen does not know it. */
+  onClosed?: () => void
   /** The state of the task has changed: the course is to be read again. */
   onSubmitted: () => void
 }) {
@@ -290,6 +293,8 @@ export function TaskWork({
           base={item.base}
           settledIds={settledIds}
           attempted={attempted}
+          closed={item.accepts_submissions === false}
+          onClosed={onClosed}
           onSubmitted={handleSubmitted}
           onNotSent={showForm}
         />

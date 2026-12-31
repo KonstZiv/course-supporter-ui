@@ -130,6 +130,10 @@ export function doorRefusal(err: unknown): PortalDoorRefusal | null {
   return { code, details: typeof details === 'string' ? details : null }
 }
 
+/** Whether the task takes no works: its author has not had the criteria composed. */
+export const criteriaNotReady = (err: unknown): boolean =>
+  doorRefusal(err)?.code === 'criteria_not_ready'
+
 // The files a door's refusal is about: left closed, or with a name that is not
 // taken. Empty when it named none.
 export function refusedFiles(err: unknown): PortalNotOpened[] {
