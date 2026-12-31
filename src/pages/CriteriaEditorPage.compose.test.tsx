@@ -127,7 +127,7 @@ async function renderPage() {
   )
   const view = render(<RouterProvider router={router} />)
   await flush()
-  return view
+  return { ...view, router }
 }
 
 /** Let the resolved requests reach the screen (works with fake timers too). */
@@ -641,6 +641,23 @@ describe('criteria page — refusals', () => {
     expect(
       screen.getByRole('link', { name: /Написати адміністраторові/ }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('criteria page — another task in the same tab', () => {
+  it('takes no window from the task before it: nothing to send by mistake', async () => {
+    serve(empty())
+    const { router } = await renderPage()
+    await press(button(priced(COMPOSE, 38)))
+
+    await act(async () => {
+      await router.navigate('/task/doc-2/criteria')
+    })
+    await flush()
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(criteriaApi.read).toHaveBeenLastCalledWith('doc-2')
+    expect(criteriaApi.compose).not.toHaveBeenCalled()
   })
 })
 

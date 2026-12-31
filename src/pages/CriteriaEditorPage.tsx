@@ -317,7 +317,16 @@ function CriteriaEditorForm({
   )
 }
 
+/**
+ * Keyed by the task: the route keeps one instance when only the id changes, and
+ * a window, a refusal or a message of one task must not reach another.
+ */
 export function CriteriaEditorPage() {
+  const { documentId } = useParams<{ documentId: string }>()
+  return <CriteriaOfTask key={documentId} />
+}
+
+function CriteriaOfTask() {
   const { documentId } = useParams<{ documentId: string }>()
   const language = useLanguage()
   const t = useT()

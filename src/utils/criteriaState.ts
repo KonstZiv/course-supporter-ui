@@ -27,7 +27,7 @@ export function canKeep(view: CriteriaView): boolean {
   return view.previous_criteria === true && !isComposing(view)
 }
 
-/** A composing that ended without a list, by the reason of it. */
+/** A composing that brought no new list, by the reason of it. */
 function afterFailure(reason: string, compose: 'first' | 'again'): CriteriaState {
   switch (reason) {
     case 'models_unavailable':
