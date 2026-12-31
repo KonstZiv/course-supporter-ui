@@ -417,6 +417,22 @@ describe('test editor — explanations for students', () => {
     ).toHaveAttribute('href', '/billing')
   })
 
+  it('still says that units are short when the refusal names no numbers', async () => {
+    tests.orderExplanations.mockRejectedValue(
+      refusal(402, 'insufficient_units'),
+    )
+    await openTest()
+    await press(orderButton('українська'))
+    await press(confirmButton())
+
+    expect(within(card()).getByRole('alert')).toHaveTextContent(
+      'Юнітів не вистачає. Ми ще нічого не запускали й не списували.',
+    )
+    expect(
+      within(card()).getByRole('link', { name: /Купити юніти/ }),
+    ).toBeInTheDocument()
+  })
+
   it('keeps the window on a grown price and sends the new number on the next press', async () => {
     tests.orderExplanations
       .mockRejectedValueOnce(
