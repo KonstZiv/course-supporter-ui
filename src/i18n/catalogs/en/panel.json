@@ -819,7 +819,7 @@
   "panel.criteria.mark.scoreOnlyHint": "This criterion counts in the score but does not block the pass on its own.",
   "panel.criteria.contradictions.title": "What the system noticed in the assignment",
   "panel.criteria.contradictions.lead": "Here the assignment contradicts the description of its section. Only you see this: it goes neither into the criteria nor into the score.",
-  "panel.criteria.contradictions.fixHint": "To remove a contradiction, correct the section description in the “Node description” window or the text of the assignment. A new text is a new version: its list will be composed after the next submission, and your edit will stop applying.",
+  "panel.criteria.contradictions.fixHint": "To remove a contradiction, correct the section description in the “Node description” window or the text of the assignment. A new text is a new version: its list needs to be composed, and your edit will stop applying.",
   "panel.criteria.waiting": "Students’ work waiting for the list: {works, plural, one {# piece} other {# pieces}}.",
   "panel.criteria.refresh": "Refresh",
   "panel.criteria.retry": "Try again",

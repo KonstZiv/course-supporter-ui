@@ -578,6 +578,12 @@ export function CriteriaEditorPage() {
     }
   }
 
+  /** Read again by hand: the last refusal goes away with the old state. */
+  const refresh = () => {
+    compose.setProblem(null)
+    void load()
+  }
+
   const backPath = doc?.course_root_id
     ? `/course/${doc.course_root_id}${doc.course_node_id ? `?selected=${doc.course_node_id}` : ''}`
     : '/'
@@ -626,7 +632,7 @@ export function CriteriaEditorPage() {
           problem={compose.problem}
           context={letterContext}
           onClose={() => compose.setProblem(null)}
-          onRefresh={() => void load()}
+          onRefresh={refresh}
         />
       )}
 
@@ -646,7 +652,7 @@ export function CriteriaEditorPage() {
           )
         }}
         onKeep={() => void handleKeep()}
-        onRefresh={() => void load()}
+        onRefresh={refresh}
       />
     </>
   )

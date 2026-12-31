@@ -608,6 +608,16 @@ describe('criteria page — refusals', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(TEXT.taskNotReady)
   })
 
+  it('«Оновити» in a refusal takes the refusal away', async () => {
+    serve(empty())
+    await renderPage()
+    await composeAndFail(refusal(409, 'GENERATION_IN_PROGRESS'))
+
+    await press(button('Оновити'))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('409 GENERATION_IN_PROGRESS, composing: the state says it', async () => {
     serve(empty())
     await renderPage()

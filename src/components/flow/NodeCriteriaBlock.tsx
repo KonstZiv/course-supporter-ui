@@ -25,6 +25,7 @@ interface NodeCriteriaBlockProps {
   view: NodeCriteriaView | null
   /** Read the section again; null when it could not be read. */
   read: () => Promise<NodeCriteriaView | null>
+  expectComposing: (count: number) => void
   context: LetterContext
 }
 
@@ -38,6 +39,7 @@ export function NodeCriteriaBlock({
   nodeId,
   view,
   read,
+  expectComposing,
   context,
 }: NodeCriteriaBlockProps) {
   const language = useLanguage()
@@ -50,6 +52,7 @@ export function NodeCriteriaBlock({
         scope,
         shownPriceUnits,
       )
+      if (answer.queued.length) expectComposing(answer.queued.length)
       const fresh = await read()
       return answer.queued.length === 0 && !fresh?.composing
         ? { kind: 'failed' }
@@ -91,6 +94,10 @@ export function NodeCriteriaBlock({
   })
 
   const empty = !composing && !offers.length && !failed && !compose.problem
+  const refresh = () => {
+    compose.setProblem(null)
+    void read()
+  }
 
   return (
     <>
@@ -104,7 +111,7 @@ export function NodeCriteriaBlock({
               problem={compose.problem}
               context={context}
               onClose={() => compose.setProblem(null)}
-              onRefresh={() => void read()}
+              onRefresh={refresh}
             />
           )}
           {composing > 0 && (

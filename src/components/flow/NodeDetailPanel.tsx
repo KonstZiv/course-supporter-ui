@@ -546,6 +546,7 @@ export function NodeDetailPanel({
         nodeId={node.id}
         view={criteria.view}
         read={criteria.read}
+        expectComposing={criteria.expectComposing}
         context={{ course: tree?.title ?? null, section: node.title ?? null }}
       />
 

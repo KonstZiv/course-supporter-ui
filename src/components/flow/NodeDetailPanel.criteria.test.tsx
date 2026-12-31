@@ -541,6 +541,49 @@ describe('section criteria — composing for all', () => {
     expect(screen.getByText(TEXT.composing(1))).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('accepted, the read after it fails: composing, no offer to press again', async () => {
+    serve(MISSING)
+    vi.mocked(criteriaApi.composeNode).mockResolvedValue({
+      queued: ['a', 'b'],
+      skipped: [],
+      price_units: 76,
+    })
+    const rendered = await renderPanel()
+    // A read asked for before the press is still on its way.
+    let late!: (value: NodeCriteriaView) => void
+    vi.mocked(criteriaApi.readNode)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          late = resolve
+        }),
+      )
+      .mockRejectedValue(new ApiError(500, 'API error 500'))
+    rendered.rerender(panel(1))
+
+    await composeAll()
+    await act(async () => {
+      late(MISSING)
+    })
+
+    expect(screen.getByText(TEXT.composing(2))).toBeInTheDocument()
+    expect(queryButton(priced(COMPOSE_ALL, 456))).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('«Оновити» in a refusal takes the refusal away', async () => {
+    serve(MISSING)
+    vi.mocked(criteriaApi.composeNode).mockRejectedValue(
+      refusal(409, 'GENERATION_IN_PROGRESS'),
+    )
+    await renderPanel()
+    await composeAll()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await press(button('Оновити'))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('section criteria — marks on the task rows', () => {

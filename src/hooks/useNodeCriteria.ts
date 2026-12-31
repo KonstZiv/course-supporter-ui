@@ -70,6 +70,23 @@ export function useNodeCriteria(
     void read()
   }, [read, signature, revision])
 
+  /**
+   * Composing was accepted: show it as going on, so that nothing is offered
+   * again and the polling starts even if the next read fails.
+   */
+  const expectComposing = useCallback(
+    (count: number) => {
+      // Reads already on their way were asked for before the composing.
+      shown.current = asked.current + 1
+      setAnswer((prev) =>
+        prev?.nodeId === nodeId && prev.view
+          ? { nodeId, view: { ...prev.view, composing: count } }
+          : prev,
+      )
+    },
+    [nodeId],
+  )
+
   const view = answer && answer.nodeId === nodeId ? answer.view : null
 
   const composing = (view?.composing ?? 0) > 0
@@ -79,5 +96,5 @@ export function useNodeCriteria(
     return () => clearInterval(timer)
   }, [composing, read])
 
-  return { view, read }
+  return { view, read, expectComposing }
 }
