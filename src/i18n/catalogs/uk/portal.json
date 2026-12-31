@@ -272,6 +272,8 @@
   "portal.material.slidesPending": "Слайди ще готуються.",
   "portal.material.download": "Завантажити",
   "portal.material.noPreview": "Попередній перегляд для цього формату недоступний. Завантажте файл, щоб переглянути його на своєму пристрої.",
+  "portal.fullScreen.open": "На весь екран",
+  "portal.fullScreen.close": "Згорнути",
   "portal.slides.alt": "Слайд {n}",
   "portal.slides.previous": "Назад",
   "portal.slides.next": "Далі",

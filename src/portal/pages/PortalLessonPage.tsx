@@ -11,6 +11,7 @@ import { LessonStepList } from '../components/LessonStepList'
 import { LessonStepsOverlay } from '../components/LessonStepsOverlay'
 import { PortalHeader } from '../components/PortalHeader'
 import { rereadCourse, useCourseTree } from '../hooks/useCourseTree'
+import { useFullScreen } from '../hooks/useFullScreen'
 import { usePlace } from '../hooks/usePlace'
 import {
   explainsSteps,
@@ -108,6 +109,7 @@ export function PortalLessonPage() {
   const t = useT()
   const { tree, error } = useCourseTree(rootId)
   const { visit, returned, slide, keepSlide, view, keepView } = usePlace()
+  const full = useFullScreen()
 
   // The author may take a material away while its student is sending the work.
   // The tree read again no longer has it; the step stays, with the word that
@@ -216,6 +218,8 @@ export function PortalLessonPage() {
                 item={open.step.item}
                 number={open.step.number}
                 total={open.lesson.steps.length}
+                lesson={open.lesson.title}
+                full={full}
                 explainsSteps={explainsSteps(open.course, open.lesson, open.step)}
                 stepsOverlay={
                   open.lesson.steps.length > 1 && (

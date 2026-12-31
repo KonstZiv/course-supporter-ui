@@ -272,6 +272,8 @@
   "portal.material.slidesPending": "The slides are still being prepared.",
   "portal.material.download": "Download",
   "portal.material.noPreview": "A preview is not available for this format. Download the file to view it on your device.",
+  "portal.fullScreen.open": "Full screen",
+  "portal.fullScreen.close": "Exit full screen",
   "portal.slides.alt": "Slide {n}",
   "portal.slides.previous": "Back",
   "portal.slides.next": "Next",
