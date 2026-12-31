@@ -3,11 +3,15 @@ import { ApiError } from '../api/client'
 import { composeRefusal, criteriaRefusal } from '../api/criteria'
 import type { ComposePrice } from '../utils/composePrice'
 
-// The window before a paid composing of criteria, the same for one task and
-// for a section: nothing is sent without a press in it, one press sends one
-// request, and a price that has grown is shown before it may be pressed again.
+// The window before a paid action of a model — composing criteria for a task or
+// a section, writing a test's explanations: nothing is sent without a press in
+// it, one press sends one request, and a price that has grown is shown before it
+// may be pressed again.
 
-/** What a composing or a keeping could not do. */
+/**
+ * What a composing, a keeping or an order could not do. `taskNotReady` is also
+ * what is busy with other work: each place gives its own words.
+ */
 export type ComposeProblem =
   | { kind: 'insufficientUnits'; price: number; available: number }
   | { kind: 'taskNotReady' }

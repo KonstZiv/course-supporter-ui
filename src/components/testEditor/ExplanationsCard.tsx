@@ -94,8 +94,13 @@ export function ExplanationsCard({
         if (err instanceof ApiError && err.status === 422) {
           return (await read()) ? null : { kind: 'failed' }
         }
-        // The order may have been taken although its answer was lost.
-        if (!(err instanceof ApiError) || err.status >= 500) void read()
+        // The order may have been taken although its answer was lost, and a
+        // test that is gone takes the card with it.
+        const stale =
+          !(err instanceof ApiError) ||
+          err.status === 404 ||
+          err.status >= 500
+        if (stale) void read()
         throw err
       }
     },

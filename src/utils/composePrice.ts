@@ -2,8 +2,9 @@ import type { Language } from '../i18n/languages'
 import { translate } from '../i18n/translate'
 import { formatNumber } from './units'
 
-// The price of composing criteria, as the server's answer gives it. The number
-// is never counted here: what the author sees is what the request carries.
+// The price of a paid action of a model (composing criteria, writing a test's
+// explanations), as the server's answer gives it. The number is never counted
+// here: what the author sees is what the request carries.
 
 export type ComposePrice =
   /** Charging is off: composing shows no number at all. */

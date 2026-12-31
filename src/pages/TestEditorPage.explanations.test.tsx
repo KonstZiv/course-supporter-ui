@@ -662,6 +662,16 @@ describe('test editor — explanations for students', () => {
     )
   })
 
+  it('takes the card away when the ordered test is gone', async () => {
+    tests.orderExplanations.mockRejectedValue(new ApiError(404, 'API error 404'))
+    await openTest()
+    tests.explanations.mockRejectedValue(new ApiError(404, 'API error 404'))
+    await press(orderButton('українська'))
+    await press(confirmButton())
+
+    noCard()
+  })
+
   it('reads again after an order whose answer was lost', async () => {
     tests.orderExplanations.mockRejectedValue(new TypeError('Failed to fetch'))
     await openTest()

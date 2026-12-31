@@ -149,8 +149,8 @@ export function TestEditorPage() {
   )
   const publishPrice = useActionPrice(publishPriceRequests)
 
-  // Read anew after a publication and after a check, never for edits of the
-  // draft.
+  // Read anew after a publication and when a check starts or ends, never for
+  // edits of the draft.
   const checkRunning = saved?.check.state === 'in_progress'
   const explanations = useTestExplanations(
     testId,
