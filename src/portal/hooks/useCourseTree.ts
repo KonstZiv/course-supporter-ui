@@ -5,7 +5,7 @@ import type { PortalMaterialTreeNode } from '../types'
 export type CourseTreeError = 'notfound' | 'soft'
 
 /** How the pages now on screen read their course again, by its id. */
-const onScreen = new Map<string, Set<(quiet: boolean) => void>>()
+const onScreen = new Map<string, Set<(quiet: boolean, onMissed?: () => void) => void>>()
 
 /**
  * For after a submission: the overlay is server-computed, so the tree is read
@@ -14,10 +14,11 @@ const onScreen = new Map<string, Set<(quiet: boolean) => void>>()
  * while the file was on its way.
  *
  * ``quiet`` — for what the student has not asked for, the mark of a material just
- * opened: that it could not be read is not said.
+ * opened: that it could not be read is not said. ``onMissed`` — called when this
+ * reading has brought nothing to the screen.
  */
-export function rereadCourse(rootId: string, quiet = false): void {
-  onScreen.get(rootId)?.forEach((reread) => reread(quiet))
+export function rereadCourse(rootId: string, quiet = false, onMissed?: () => void): void {
+  onScreen.get(rootId)?.forEach((reread) => reread(quiet, onMissed))
 }
 
 /**
@@ -36,17 +37,18 @@ export function useCourseTree(rootId: string | undefined) {
   const asked = useRef(0)
   const upToDate = useRef(0)
 
-  const read = useCallback(async (quiet = false) => {
+  const read = useCallback(async (quiet = false, onMissed?: () => void) => {
     if (!rootId) return
     const request = ++asked.current
     if (!quiet) upToDate.current = request
     try {
       const fresh = await portalApi.courseMaterials(rootId)
-      if (request < upToDate.current) return
+      if (request < upToDate.current) return onMissed?.()
       upToDate.current = request
       setTree(fresh)
       setError(null)
     } catch (err) {
+      onMissed?.()
       if (request < upToDate.current || quiet) return
       if (err instanceof PortalApiError && err.status === 401) return // centralised
       setError(err instanceof PortalApiError && err.status === 404 ? 'notfound' : 'soft')

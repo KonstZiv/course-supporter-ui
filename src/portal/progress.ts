@@ -1,6 +1,12 @@
 import type { Lesson } from './lessons'
 import { kindOf } from './purpose'
-import type { PortalAttemptResult, PortalMaterialItem, PortalSubmissionOverlay } from './types'
+import { isReviewed, isUnderReview } from './presentationPhrases'
+import type {
+  PortalAttemptResult,
+  PortalMaterialItem,
+  PortalSubmissionListItem,
+  PortalSubmissionOverlay,
+} from './types'
 
 // What of a lesson is done. The one place that decides it: the counter, the
 // circles and the marks of the steps all ask here.
@@ -17,6 +23,30 @@ export function passedResult(overlay: PortalSubmissionOverlay | null): PortalAtt
 /** A material is done once opened, a task once passed. */
 export function isDone(item: PortalMaterialItem): boolean {
   return item.kind === 'task' ? passedResult(item.overlay) !== null : item.opened === true
+}
+
+/**
+ * What the list of attempts, the newest first, tells and the course read before it
+ * does not have: an outcome of the newest attempt, or a score above the best. Each
+ * is named by the attempt and its state: a review that broke, or was held for
+ * units, may start over, and the attempt has another outcome then.
+ */
+export function newsOf(
+  attempts: PortalSubmissionListItem[],
+  overlay: PortalSubmissionOverlay | null,
+): string[] {
+  const { presentation, last, best } = overlay ?? {}
+  return attempts
+    .filter(({ presentation: { state }, score, verdict }, i) => {
+      if (isUnderReview(state)) return false
+      if (isReviewed(state) && (score ?? -1) > (best?.score ?? -1)) return true
+      const known =
+        state === presentation?.state &&
+        score === (last?.score ?? null) &&
+        verdict?.passed === last?.verdict?.passed
+      return i === 0 && !known
+    })
+    .map(({ id, presentation: { state } }) => `${id} ${state}`)
 }
 
 const NOT_COUNTED = ['extra_homework', 'task_data']

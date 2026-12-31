@@ -132,6 +132,14 @@ export function PortalLessonPage() {
     marked.current.add(id)
     rereadCourse(rootId, true)
   }
+  // Once for each outcome as well; a course that did not come is asked for again
+  // with the next list of attempts.
+  const handleNews = (news: string[]) => {
+    const untold = news.filter((outcome) => !marked.current.has(outcome))
+    if (untold.length === 0) return
+    untold.forEach((outcome) => marked.current.add(outcome))
+    rereadCourse(rootId, true, () => untold.forEach((outcome) => marked.current.delete(outcome)))
+  }
 
   const lesson = open?.lesson ?? (tree && findLesson(tree, nodeId))
   const firstStep = lesson?.steps[0]
@@ -233,6 +241,7 @@ export function PortalLessonPage() {
                 view={view}
                 onView={keepView}
                 onOpened={() => handleOpened(open.step.item.id)}
+                onNews={handleNews}
                 onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation
