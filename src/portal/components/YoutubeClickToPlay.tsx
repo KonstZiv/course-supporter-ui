@@ -99,7 +99,9 @@ export function YoutubeClickToPlay({
           className={clsx(
             FRAME,
             !full && ON_PAGE,
-            'flex flex-col items-center justify-center gap-3 p-4 text-center',
+            'flex flex-col items-center justify-center p-4 text-center',
+            // On the narrowest phone all of it only just fits.
+            from === null ? 'gap-3' : 'gap-1 sm:gap-3',
           )}
         >
           <button

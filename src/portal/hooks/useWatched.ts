@@ -65,7 +65,6 @@ export function useWatched(materialId: string): Watched {
       },
       keep,
       forget: () => {
-        heard.current = null
         const { studentId } = usePortalSession.getState()
         if (studentId !== null) keepWatched(studentId, materialId, null)
       },
