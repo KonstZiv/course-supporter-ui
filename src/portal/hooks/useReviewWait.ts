@@ -1,0 +1,43 @@
+import { useEffect, useRef } from 'react'
+
+/** While a review is awaited its list is read this often; after ``LONG`` — ``SELDOM``. In milliseconds. */
+const OFTEN = 10_000
+const SELDOM = 30_000
+const LONG = 5 * 60_000
+
+/**
+ * While ``waiting``: ``read`` is called again and again, the next time once it has
+ * answered or failed. Never in a tab out of view; at once when the student comes
+ * back to it, even if an answer is still awaited: a phone may have cut it off.
+ */
+export function useReviewWait(waiting: boolean, read: () => Promise<unknown>) {
+  const latest = useRef(read)
+  useEffect(() => {
+    latest.current = read
+  }, [read])
+
+  useEffect(() => {
+    if (!waiting) return
+    const since = Date.now()
+    let timer: number | undefined
+    let asked = 0
+    const wait = () => {
+      timer = window.setTimeout(look, Date.now() - since < LONG ? OFTEN : SELDOM)
+    }
+    const look = () => {
+      window.clearTimeout(timer)
+      if (document.visibilityState !== 'visible') return
+      const request = ++asked
+      void latest.current().finally(() => {
+        if (request === asked) wait()
+      })
+    }
+    wait()
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      asked++ // what is on its way starts no more waiting
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [waiting])
+}

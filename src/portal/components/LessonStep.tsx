@@ -101,11 +101,10 @@ export function LessonStep({
   // on a duplicate — corrective 1) bumps this so the attempts list re-fetches
   // the new row alongside the tree overlay (Q7).
   const [attemptsReload, setAttemptsReload] = useState(0)
-  // Step Д: which attempts the list currently shows. Held here because the
+  // Step Д: which attempts are no longer under review. Held here because the
   // form (above) and the list (below) are siblings — the notice one of them
-  // prints retires when the other adopts the attempt (a file) or has news of it
-  // (the answers of a test).
-  const [listed, setListed] = useState<{ all: string[]; settled: string[] }>()
+  // prints retires when the other has the outcome of the attempt.
+  const [settledIds, setSettledIds] = useState<string[]>()
   // Read when the list comes: were it to change ``handleListed``, the list would be
   // asked for again.
   const now = useRef({ item, onNews })
@@ -120,7 +119,7 @@ export function LessonStep({
     (attempts: PortalSubmissionListItem[] | null) => {
       if (attempts === null) return
       const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
-      setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+      setSettledIds(settled.map((a) => a.id))
       tellNews(attempts)
     },
     [tellNews],
@@ -291,7 +290,7 @@ export function LessonStep({
             <PortalTestForm
               taskId={item.id}
               courseLanguage={courseLanguage}
-              settledIds={listed?.settled}
+              settledIds={settledIds}
               onSubmitted={handleSubmitted}
             />
           ) : (
@@ -299,8 +298,7 @@ export function LessonStep({
               taskId={item.id}
               taskType={item.task_type}
               courseLanguage={courseLanguage}
-              // As it was for a test answered with a file: any attempt listed is news.
-              settledIds={listed?.all}
+              settledIds={settledIds}
               onSubmitted={handleSubmitted}
             />
           )}

@@ -232,10 +232,14 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
+// ``quiet`` — the page asks by itself, again and again: its failure is not said, not
+// even that the server is away, and a session that is over is not ended under the
+// hands of a student who may be writing. The next thing they ask for will tell them.
 async function authFetch<T>(
   path: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
   signInNotice?: SignInNotice,
+  quiet = false,
 ): Promise<T> {
   const { token, tenantId } = usePortalSession.getState()
   if (!token) {
@@ -249,21 +253,25 @@ async function authFetch<T>(
       headers: { ...init.headers, Authorization: `Bearer ${token}` },
     })
   } catch (err) {
-    reportNetworkError(err)
+    if (!quiet) reportNetworkError(err)
     throw err
   }
   if (res.status === 401) {
-    usePortalSession.getState().clear()
-    redirectToLogin(tenantId, signInNotice)
+    if (!quiet) {
+      usePortalSession.getState().clear()
+      redirectToLogin(tenantId, signInNotice)
+    }
     throw new PortalApiError(401, 'Portal session expired')
   }
   if (!res.ok) {
     const apiError = await parseError(res)
-    reportHttpFailure(
-      res.status,
-      apiError.body,
-      res.headers?.get?.('Retry-After'),
-    )
+    if (!quiet) {
+      reportHttpFailure(
+        res.status,
+        apiError.body,
+        res.headers?.get?.('Retry-After'),
+      )
+    }
     throw apiError
   }
   useServiceStatus.getState().recover()
@@ -272,8 +280,8 @@ async function authFetch<T>(
 
 // Authenticated GET. Attaches the bearer; on 401 clears the session and
 // redirects to login (the contract c2/c3 inherit for every bearer call).
-function authGet<T>(path: string): Promise<T> {
-  return authFetch<T>(path)
+function authGet<T>(path: string, quiet = false): Promise<T> {
+  return authFetch<T>(path, {}, undefined, quiet)
 }
 
 // Authenticated multipart POST (c3a). Sends FormData WITHOUT a Content-Type
@@ -359,9 +367,10 @@ export const portalApi = {
   material: (materialId: string) =>
     authGet<PortalMediaResponse>(`/api/v1/portal/materials/${materialId}`),
   // c3b read-path. Own attempts on a task + one attempt's curated detail.
-  submissions: (taskId: string) =>
+  submissions: (taskId: string, quiet = false) =>
     authGet<PortalSubmissionListItem[]>(
       `/api/v1/portal/tasks/${taskId}/submissions`,
+      quiet,
     ),
   submission: (submissionId: string) =>
     authGet<PortalSubmissionDetail>(

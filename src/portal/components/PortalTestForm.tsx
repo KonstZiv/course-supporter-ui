@@ -187,7 +187,7 @@ export function PortalTestForm({
         ...(responseLanguage ? { response_language: responseLanguage } : {}),
       })
       setState('success')
-      setMessage(t('portal.test.sent'))
+      setMessage(t('portal.submit.sent'))
       setTicked({})
       settleDraft(true)
       setSentId(res.submission_id)

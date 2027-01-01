@@ -143,7 +143,7 @@ const file = () =>
   screen.getByLabelText<HTMLInputElement>(
     /^(Вибрати файли|Додати ще файл|Вибрати архів|Вибрати інший архів)$/,
   )
-const SENT = 'Рішення надіслано — очікує перевірки.'
+const SENT = "Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити."
 const tab = (name: string) => screen.getByRole('tab', { name })
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const row = (id: string) => screen.getByText(`${id}.py`, { selector: 'li *' }).closest('li')!
@@ -258,7 +258,7 @@ describe('what is open first', () => {
     await waitFor(() => expect(row('a')).toBeVisible())
     expect(text()).toBeVisible()
     expect(before(text(), file())).toBe(true)
-    expect(screen.getByText(/Рецензія зʼявиться/)).not.toBeVisible()
+    expect(screen.getByText(/Вашу роботу перевіряють/)).not.toBeVisible()
   })
 })
 
@@ -518,7 +518,7 @@ describe('an earlier attempt', () => {
     ['not_an_attempt', /не схоже на рішення цього завдання/],
     ['not_opened', /Роботу не перевірено/],
     ['awaiting_funds', /Перевірку призупинено/],
-    ['in_progress', /Рецензія зʼявиться/],
+    ['in_progress', /Вашу роботу перевіряють/],
   ] as const)('not reviewed (%s): its reason, and no request', async (state, reason) => {
     given([attempt('second', 'in_progress'), attempt('first', state)])
     await openStep(THREE)
@@ -787,7 +787,7 @@ describe('work sent', () => {
     expect(tab('Здати')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(SENT)).toBeVisible()
     fireEvent.click(tab('Зауваження'))
-    expect(screen.getByText(/Рецензія зʼявиться/)).toBeVisible()
+    expect(screen.getByText(/Вашу роботу перевіряють/)).toBeVisible()
     expect(screen.queryByText('Рецензія на a')).toBeNull()
     },
   )

@@ -436,7 +436,7 @@ describe('a step opened', () => {
     await stepTitle('Квиток на Місяць')
     expect(screen.getByLabelText('Коментар')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeDisabled()
-    expect(api.submissions.mock.calls).toEqual([['t3'], ['t5']])
+    expect(api.submissions.mock.calls.map(([task]) => task)).toEqual(['t3', 't5'])
   })
 
   it('starts the next test without the ticks of the last one', async () => {
@@ -493,7 +493,7 @@ describe('after a submission', () => {
     await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
     // While the tree is read again the page stands as it was.
     expect(screen.getByRole('heading', { level: 2, name: 'Позивний' })).toBeInTheDocument()
-    expect(screen.getByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    expect(screen.getByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
     const reviewed = FIRST_LESSON.documents.map((d) =>
       d.id === 't3' ? { ...d, overlay: IN_REVIEW } : d,
     )
@@ -501,7 +501,7 @@ describe('after a submission', () => {
       answer({ ...TREE, children: [{ ...FIRST_LESSON, documents: reviewed }] }),
     )
     expect(stepLinks()[2]).toHaveTextContent('На перевірці')
-    expect(screen.getByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    expect(screen.getByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
     expect(path()).toBe(`${LESSON}/n1/t3`)
     expect(api.material.mock.calls).toEqual([['t3']])
     expect(api.submissions).toHaveBeenCalledTimes(2)
@@ -529,7 +529,7 @@ describe('after a submission', () => {
     await act(async () => undefined)
     expect(screen.getByRole('heading', { level: 1, name: 'Вступ' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: 'Позивний' })).toBeInTheDocument()
-    expect(screen.getByText('Рішення надіслано — очікує перевірки.')).toBeInTheDocument()
+    expect(screen.getByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
     expect(screen.queryByText('Матеріал недоступний.')).toBeNull()
     // Once left, it is no longer there to come back to.
     await act(() => router.navigate(COURSE))

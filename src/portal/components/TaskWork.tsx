@@ -189,6 +189,8 @@ export function TaskWork({
     // A result on screen stays; one that is not gives way to the work just sent.
     setView((v) => (v.part === 'remarks' ? v : { ...v, attempt: null }))
     setReloadKey((n) => n + 1)
+    // A first list that comes only now has no news the student has missed.
+    known.current ??= []
     onSubmitted()
   }
 

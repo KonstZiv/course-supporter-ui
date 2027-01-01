@@ -75,7 +75,7 @@ export function PortalSubmitForm({
   // KD18 P5: the active base descriptor for a project task (null for a
   // non-project task or a base-less project). Drives the auto-echo + D5 gating.
   base?: PortalTaskBase | null
-  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // Ids of the attempts no longer under review: the "sent" notice lives until
   // the attempt it announces is one of them — see the effect below. Undefined —
   // the list has not come yet.
   settledIds?: string[]
@@ -202,7 +202,7 @@ export function PortalSubmitForm({
     setSentId(null)
   }
 
-  // The notice "Рішення надіслано — очікує перевірки" is true while the attempt
+  // The notice that the work is sent and its review awaited is true while the attempt
   // is under review, and on a phone it is all the student sees of it: the list
   // is below the screen. Once the list has news of the attempt, a word frozen at
   // the instant of sending would stand beside a finished review.
@@ -216,8 +216,8 @@ export function PortalSubmitForm({
   }, [sentId, settledIds, isTest])
 
   // While a work is under review the most it may cost is set aside; its result
-  // gives back what was not spent, and the units said here are out of date. (Of a
-  // test answered with a file the list says only that the attempt is there.)
+  // gives back what was not spent, and the units said here are out of date. (A test
+  // answered with a file asks for its price again with the next file.)
   const settledBefore = useRef(settledIds)
   useEffect(() => {
     const before = settledBefore.current
