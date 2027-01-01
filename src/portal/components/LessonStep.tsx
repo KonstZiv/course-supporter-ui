@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Maximize } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi } from '../api/portalClient'
 import type {
@@ -7,6 +7,7 @@ import type {
   PortalMediaResponse,
   PortalSubmissionListItem,
 } from '../types'
+import type { FullScreen } from '../hooks/useFullScreen'
 import type { TaskView } from '../stores/place'
 import { materialError } from '../materialError'
 import { isUnderReview } from '../presentationPhrases'
@@ -42,10 +43,15 @@ import type { MessageKey } from '../../i18n/translate'
 // On a phone (narrower than ``lg``) a video comes first and its name, number and
 // description under it. In the markup they stay before it, for a screen reader:
 // the article is a flex column there, and the video is ordered to its top.
+//
+// A material the portal shows itself opens over the whole screen (``full``); a
+// file only to download, a link, a test and a task have no such button.
 export function LessonStep({
   item,
   number,
   total,
+  lesson,
+  full,
   explainsSteps = false,
   stepsOverlay,
   courseLanguage = null,
@@ -61,6 +67,9 @@ export function LessonStep({
   item: PortalMaterialItem
   number: number
   total: number
+  // The name of the lesson, over a material on the whole screen.
+  lesson?: string
+  full?: FullScreen
   // The hint for a newcomer: how to go through a lesson.
   explainsSteps?: boolean
   // On a phone: the way to all the steps, under what the step says of itself.
@@ -79,7 +88,7 @@ export function LessonStep({
   onView?: (view: TaskView) => void
   // The server has given a material it did not have as opened: by now it has.
   onOpened?: () => void
-  // The attempts at a test have an outcome the course on screen does not (``newsOf``).
+  // The attempts have an outcome the course on screen does not (``newsOf``).
   onNews?: (news: string[]) => void
   onSubmitted: () => void
 }) {
@@ -105,13 +114,19 @@ export function LessonStep({
   useEffect(() => {
     now.current = { item, onNews }
   }, [item, onNews])
-  const handleListed = useCallback((attempts: PortalSubmissionListItem[] | null) => {
-    if (attempts === null) return
-    const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
-    setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+  const tellNews = useCallback((attempts: PortalSubmissionListItem[]) => {
     const news = newsOf(attempts, now.current.item.overlay)
     if (news.length > 0) now.current.onNews?.(news)
   }, [])
+  const handleListed = useCallback(
+    (attempts: PortalSubmissionListItem[] | null) => {
+      if (attempts === null) return
+      const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
+      setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+      tellNews(attempts)
+    },
+    [tellNews],
+  )
 
   const handleSubmitted = () => {
     setAttemptsReload((n) => n + 1)
@@ -147,31 +162,51 @@ export function LessonStep({
     if (opensFirst) onOpened?.()
   }, [opensFirst, onOpened])
 
+  const widens = item.kind === 'material' ? full : undefined
+  const canWiden = widens != null && widens.frame !== null
   const about = (
     <>
-      <p className="text-[0.9375rem] text-ink-muted">
-        {t('portal.lesson.position', {
-          n: number,
-          total,
-          purpose: purposeAndLength(t, item),
-        })}
-      </p>
-      <h2
-        ref={titleRef}
-        id={titleId}
-        tabIndex={-1}
-        className="mt-1 break-words font-display text-[1.75rem] leading-tight text-ink focus:outline-none"
+      <div
+        className={
+          canWiden ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 lg:gap-x-8' : undefined
+        }
       >
-        {item.label}
-      </h2>
-      {item.description?.trim() && (
-        <p
-          data-testid="material-description"
-          className="mt-2 whitespace-pre-line break-words text-ink-light"
-        >
-          {item.description}
+        <p className="text-[0.9375rem] text-ink-muted">
+          {t('portal.lesson.position', {
+            n: number,
+            total,
+            purpose: purposeAndLength(t, item),
+          })}
         </p>
-      )}
+        <h2
+          ref={titleRef}
+          id={titleId}
+          tabIndex={-1}
+          className="mt-1 break-words font-display text-[1.75rem] leading-tight text-ink focus:outline-none max-lg:col-span-2"
+        >
+          {item.label}
+        </h2>
+        {item.description?.trim() && (
+          <p
+            data-testid="material-description"
+            className="mt-2 whitespace-pre-line break-words text-ink-light max-lg:col-span-2"
+          >
+            {item.description}
+          </p>
+        )}
+        {canWiden && (
+          <button
+            ref={widens.opener}
+            type="button"
+            onClick={widens.expand}
+            className="btn col-start-2 row-start-1 self-start border border-canvas-dark bg-white text-ink hover:bg-canvas-dark/50
+                       max-lg:gap-1.5 max-lg:px-3 max-lg:text-sm lg:row-end-4"
+          >
+            <Maximize size={20} aria-hidden />
+            {t('portal.fullScreen.open')}
+          </button>
+        )}
+      </div>
       {explainsSteps && (
         <p className="mt-4 rounded-xl bg-navy-pale p-4 text-ink">{t('portal.lesson.hint')}</p>
       )}
@@ -207,7 +242,14 @@ export function LessonStep({
         </div>
       )}
       {media && (
-        <PortalMaterialView media={media} item={item} slide={slide} onSlide={onSlide} />
+        <PortalMaterialView
+          media={media}
+          item={item}
+          slide={slide}
+          onSlide={onSlide}
+          lesson={lesson}
+          full={widens}
+        />
       )}
     </div>
   )
@@ -227,6 +269,7 @@ export function LessonStep({
         courseLanguage={courseLanguage}
         view={view}
         onView={onView}
+        onListed={tellNews}
         onSubmitted={onSubmitted}
       />
     )
@@ -264,6 +307,7 @@ export function LessonStep({
           )}
           <PortalSubmissionsList
             taskId={item.id}
+            task={item}
             reloadKey={attemptsReload}
             onLoaded={handleListed}
           />

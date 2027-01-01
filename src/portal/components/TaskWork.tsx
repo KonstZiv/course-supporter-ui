@@ -99,6 +99,7 @@ export function TaskWork({
   courseLanguage,
   view: kept,
   onView,
+  onListed,
   onSubmitted,
 }: {
   item: PortalMaterialItem
@@ -110,7 +111,8 @@ export function TaskWork({
   /** What was open when the student was here last, if they have come back. */
   view?: TaskView
   onView?: (view: TaskView) => void
-  /** The state of the task has changed: the course is to be read again. */
+  /** The attempts have come; the function is to be the same one all along. */
+  onListed: (attempts: PortalSubmissionListItem[]) => void
   onSubmitted: () => void
 }) {
   const t = useT()
@@ -153,11 +155,6 @@ export function TaskWork({
     reveal(panel.querySelector<HTMLElement>('[data-short]'))
   }
 
-  const reread = useRef(onSubmitted)
-  useEffect(() => {
-    reread.current = onSubmitted
-  }, [onSubmitted])
-
   /** The attempts already seen reviewed; null until the list has come once. */
   const known = useRef<string[] | null>(null)
   const [start] = useState({ back: !!kept, reviewed: !!newest && isReviewed(newest.state) })
@@ -174,6 +171,7 @@ export function TaskWork({
         : reviewed.find((a) => !known.current!.includes(a))
       known.current = reviewed
       setAttempts(listed)
+      onListed(listed)
       // From here on the result on screen is of this attempt, whatever is sent next.
       setView((v) => (v.attempt === null && listed[0] ? { ...v, attempt: listed[0].id } : v))
       if (!come || !(asked || first)) return
@@ -182,9 +180,8 @@ export function TaskWork({
       else if (!start.back && window.scrollY <= 0) {
         setView((v) => (v.part === 'task' ? { ...v, part: 'remarks' } : v))
       }
-      reread.current()
     },
-    [goTo, start],
+    [goTo, onListed, start],
   )
 
   const handleSubmitted = () => {

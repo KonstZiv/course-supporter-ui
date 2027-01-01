@@ -9,17 +9,21 @@ import type {
 } from '../types'
 import { attemptDate, isReviewed, presentationLabel, stateTone } from '../presentationPhrases'
 import { notOpenedCountLabel } from '../rejectionReasons'
+import type { Judged } from '../verdict'
 import { PortalReviewDetail } from './PortalReviewDetail'
+import { Score } from './Score'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 
 // Compact per-attempt chip. Reads the server's own answer about THIS attempt
 // (mentor-rebuild task 03) — the portal no longer groups lifecycle statuses of
 // its own, so the chip here and the badge in the tree cannot disagree.
 function AttemptChip({
+  task,
   presentation,
   score,
   verdict,
 }: {
+  task?: Judged
   presentation: PortalPresentation
   score: number | null
   verdict: PortalVerdict | null
@@ -40,7 +44,7 @@ function AttemptChip({
     const tone = passed ? 'bg-forest-pale text-forest' : 'bg-coral-pale text-coral'
     return (
       <span className={`${base} ${tone}`}>
-        {score}/100 · {passed ? t('portal.verdict.passed') : t('portal.verdict.notPassed')}
+        <Score task={task} score={score} passed={passed} />
       </span>
     )
   }
@@ -59,12 +63,15 @@ function AttemptChip({
 // reviewed transition (Q5 — no polling for MVP).
 export function PortalSubmissionsList({
   taskId,
+  task,
   reloadKey,
   onLoaded,
   openId = null,
   onOpen,
 }: {
   taskId: string
+  // For the word of an outcome: a test has its own.
+  task?: Judged
   reloadKey: number
   // Step Д: the attempts this list currently shows, reported upward so the
   // submit form can retire its "sent" notice once the attempt is visible here,
@@ -161,6 +168,7 @@ export function PortalSubmissionsList({
                 >
                   {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                   <AttemptChip
+                    task={task}
                     presentation={it.presentation}
                     score={it.score}
                     verdict={it.verdict}
@@ -181,7 +189,7 @@ export function PortalSubmissionsList({
                 )}
                 {open && (
                   <div className="px-3 pb-3 pt-1 border-t border-canvas-dark/30">
-                    <PortalReviewDetail row={it} />
+                    <PortalReviewDetail row={it} task={task} />
                   </div>
                 )}
               </li>
