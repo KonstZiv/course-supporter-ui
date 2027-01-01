@@ -242,6 +242,21 @@ describe('how much of a lesson is done', () => {
       expect(step('p2')).toHaveTextContent('40/100 · не зараховано')
     })
 
+    it.each<[PortalPresentationState, PortalSubmissionOverlay['best'], number]>([
+      // Not taken for review: the lesson has no project done yet.
+      ['not_opened', null, 2],
+      ['not_an_attempt', null, 2],
+      ['awaiting_funds', null, 0],
+      ['in_progress', null, 0],
+      // An attempt before it has been reviewed.
+      ['not_opened', attempt(40, false), 0],
+    ])('one sent and now %s, the best %j: %i others are owed', async (state, best, owed) => {
+      const sent = { presentation: { state, reason_code: null }, last: null, best }
+      given(read('m1'), ...projects(NOTHING_SENT, sent, NOTHING_SENT))
+      await openStep('m1')
+      expect(within(stepList()).queryAllByText('Не здано')).toHaveLength(owed)
+    })
+
     it('one more, for those who wish, is not one of them', async () => {
       given(
         read('m1'),
@@ -353,7 +368,7 @@ describe('the mark of a step', () => {
 
   it.each<[string, PortalMaterialItem, string, number]>([
     ['a test passed', test_('s1', { overlay: reviewed([90, true]) }), '90/100 · складено', 1],
-    ['a test not passed', test_('s1', { overlay: reviewed([20, false]) }), '20/100 · не зараховано', 0],
+    ['a test not passed', test_('s1', { overlay: reviewed([20, false]) }), '20/100 · не складено', 0],
     ['homework passed', task('s1', 'task', { overlay: reviewed([90, true]) }), '90/100 · зараховано', 1],
     [
       'homework whose best score is held back, passed since',
@@ -370,12 +385,14 @@ describe('the mark of a step', () => {
     expect(ticks(step('s1'))).toBe(count)
   })
 
-  it('a test without a pass mark: the score and the tick, no word of passing', async () => {
+  it('a test without a pass mark: the score and the tick; only a screen reader is told it is done', async () => {
     given(material('m1'), test_('t1', { pass_threshold: null, overlay: reviewed([40, true]) }))
     await openStep('m1')
     expect(within(step('t1')).getByText('40/100')).toBeInTheDocument()
     expect(ticks(step('t1'))).toBe(1)
     expect(step('t1')).not.toHaveTextContent(/складено|зараховано/)
+    expect(within(step('t1')).getByText('пройдено')).toHaveClass('sr-only')
+    expect(step('t1')).toHaveTextContent('40/100 пройдено')
     expect(counter()).toEqual(['Пройдено 1 з 2 кроків', '50%'])
   })
 })
@@ -388,7 +405,9 @@ describe('what a step is for', () => {
     ['notes', material('s1', { source_type: 'presentation' }), 'Конспект'],
     ['lesson_test', test_('s1'), 'Тест до заняття'],
     ['homework', task('s1', 'task'), "Домашнє завдання, обов'язкове"],
+    ['homework', task('s1', 'project'), 'Проєкт'],
     ['extra_homework', task('s1', 'task'), 'Додаткове завдання, за бажанням'],
+    ['extra_homework', task('s1', 'project'), 'Додаткове завдання, за бажанням'],
     ['task_data', material('s1', { source_type: 'code' }), 'Файл до завдання'],
     ['a code of a later server', task('s1', 'project'), 'Проєкт'],
     // A name every object has is not a purpose.
@@ -403,6 +422,7 @@ describe('what a step is for', () => {
     ['a video', { duration_sec: 725 }, 'Навчальне відео, 12 хв'],
     ['a video, rounded up', { duration_sec: 750 }, 'Навчальне відео, 13 хв'],
     ['shorter than a minute', { duration_sec: 14 }, 'Навчальне відео, 1 хв'],
+    ['of no length', { duration_sec: 0 }, 'Навчальне відео'],
     ['one question', { kind: 'task', task_type: 'test', question_count: 1 }, 'Тест, 1 питання'],
     ['three questions', { kind: 'task', task_type: 'test', question_count: 3 }, 'Тест, 3 питання'],
     ['twelve questions', { kind: 'task', task_type: 'test', question_count: 12 }, 'Тест, 12 питань'],
@@ -631,7 +651,7 @@ describe('the outcome of a test is in "My attempts", and the course on screen ha
   ])('%s', (_, more, send) => {
     const OUTCOMES: [string, PortalSubmissionListItem, string, string[]][] = [
       ['passed', passed(), '100/100 · складено', ALL],
-      ['not passed', attempt_('a', 'reviewed', 40), '40/100 · не зараховано', NOT_YET],
+      ['not passed', attempt_('a', 'reviewed', 40), '40/100 · не складено', NOT_YET],
       ['refused', attempt_('a', 'not_opened'), 'Не відкрито', NOT_YET],
       ['not an attempt', attempt_('a', 'not_an_attempt'), 'Не схоже на спробу', NOT_YET],
     ]
@@ -706,7 +726,7 @@ describe('the outcome of a test is in "My attempts", and the course on screen ha
     expect(courseReads()).toBe(2)
     expect(screen.queryByText('Не вдалося завантажити матеріали курсу.')).toBeNull()
     expect(step('t1')).toHaveTextContent('На перевірці')
-    expect(screen.getByText('100/100 · зараховано')).toBeInTheDocument()
+    expect(screen.getByText('100/100 · складено')).toBeInTheDocument()
     await refresh()
     expect(courseReads()).toBe(3)
     expect(step('t1')).toHaveTextContent('100/100 · складено')
@@ -728,14 +748,14 @@ describe('the outcome of a test is in "My attempts", and the course on screen ha
     api.submissions.mockResolvedValue([passed()])
     api.courseMaterials.mockReturnValue(new Promise((resolve) => (answer = resolve)))
     await refresh()
-    const row = screen.getByText('100/100 · зараховано')
+    const row = screen.getByText('100/100 · складено', { selector: 'li button *' })
     const same = () => {
       expect(screen.getByRole('checkbox', { name: 'а) так' })).toBe(box)
       expect(box).toBeChecked()
       expect(screen.getByLabelText('Мова рецензії')).toBe(language)
       expect(language).toHaveValue('eng')
       expect(refreshButton()).toHaveFocus()
-      expect(screen.getByText('100/100 · зараховано')).toBe(row)
+      expect(screen.getByText('100/100 · складено', { selector: 'li button *' })).toBe(row)
       expect(screen.queryByText('Завантаження…')).toBeNull()
       expect(scrollTo).not.toHaveBeenCalled()
       expect(scrollIntoView).not.toHaveBeenCalled()
@@ -833,6 +853,59 @@ describe('the outcome of a test is in "My attempts", and the course on screen ha
     await settle()
     expect(api.submissions).toHaveBeenCalledTimes(2)
     expect(courseReads()).toBe(2)
+  })
+
+  describe.each([['task'], ['project']])('a work of the student’s own: %s', (task_type) => {
+    const more = { task_type, test_form: false }
+    const OUTCOMES: [string, PortalSubmissionListItem, string][] = [
+      ['reviewed', passed(), '100/100 · зараховано'],
+      ['refused', attempt_('a', 'not_opened'), 'Не відкрито'],
+      ['not an attempt', attempt_('a', 'not_an_attempt'), 'Не схоже на спробу'],
+      ['held for units', attempt_('a', 'awaiting_funds'), 'Призупинено'],
+    ]
+    it.each(OUTCOMES)('on its way, then "refresh": %s', async (_, outcome, words) => {
+      serve([waiting()], undefined, more)
+      await openStep('t1')
+      expect(step('t1')).toHaveTextContent('На перевірці')
+      serve([outcome], undefined, more)
+      await refresh()
+      expect(step('t1')).toHaveTextContent(words)
+      expect(step('t1')).not.toHaveTextContent('На перевірці')
+      expect(courseReads()).toBe(2)
+      await refresh()
+      expect(courseReads()).toBe(2)
+    })
+
+    it.each(OUTCOMES)('come back to, the first list is newer: %s', async (_, outcome, words) => {
+      serve([waiting()], undefined, more)
+      const router = await openStep('t1')
+      await act(() => router.navigate(`${LESSON}/n1/m1`))
+      serve([outcome], undefined, more)
+      await act(() => router.navigate(`${LESSON}/n1/t1`))
+      await settle()
+      expect(step('t1')).toHaveTextContent(words)
+      expect(courseReads()).toBe(2)
+    })
+
+    it('refused before the student came: the course has it, and is not read again', async () => {
+      serve([attempt_('a', 'not_opened')], undefined, more)
+      await openStep('t1')
+      await settle()
+      await refresh()
+      expect(courseReads()).toBe(1)
+    })
+
+    it('the course could not be read: nothing of it is said, and "refresh" tries again', async () => {
+      serve([waiting()], undefined, more)
+      await openStep('t1')
+      serve([attempt_('a', 'not_opened')], undefined, more)
+      api.courseMaterials.mockRejectedValueOnce(new PortalApiError(503, 'x'))
+      await refresh()
+      expect(screen.queryByText('Не вдалося завантажити матеріали курсу.')).toBeNull()
+      await refresh()
+      expect(step('t1')).toHaveTextContent('Не відкрито')
+      expect(courseReads()).toBe(3)
+    })
   })
 
   it('homework reads the course again itself, once', async () => {

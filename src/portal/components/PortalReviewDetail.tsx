@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { MarkdownContent } from './MarkdownContent'
 import { RemarkThreads } from './RemarkThreads'
 import { Loader2 } from 'lucide-react'
+import { clsx } from 'clsx'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import type {
   FeedbackTouch,
@@ -24,6 +25,7 @@ import {
 } from '../rejectionReasons'
 import { encodingDisplayName, shouldReportEncoding } from '../encodingNames'
 import { touchErrorMessage } from '../submissionCodes'
+import { verdictWord, type Judged } from '../verdict'
 import { BuyUnitsLink } from './billing/UnitsCost'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { Message } from '../../i18n/Message'
@@ -246,9 +248,11 @@ function ReviewTouch({
 // The backend's error_message is read at no layer — it is not on the contract.
 export function PortalReviewDetail({
   row,
+  task,
   withScore = true,
 }: {
   row: PortalSubmissionListItem
+  task?: Judged
   // False where the outcome already stands over the review (``AttemptResult``).
   withScore?: boolean
 }) {
@@ -334,6 +338,7 @@ export function PortalReviewDetail({
   }
 
   const passed = detail.verdict?.passed ?? false
+  const { word, spoken } = verdictWord(task, passed)
   return (
     <div className="space-y-3">
       <RecoveredEncodingBlock encoding={row.recovered_encoding} />
@@ -342,11 +347,12 @@ export function PortalReviewDetail({
         <div className="flex items-center gap-2 text-sm">
           <span className="font-medium text-ink">{detail.score}/100</span>
           <span
-            className={`text-xs px-2 py-0.5 rounded-full ${
-              passed ? 'bg-forest-pale text-forest' : 'bg-coral-pale text-coral'
-            }`}
+            className={clsx(
+              spoken ? 'sr-only' : 'text-xs px-2 py-0.5 rounded-full',
+              passed ? 'bg-forest-pale text-forest' : 'bg-coral-pale text-coral',
+            )}
           >
-            {passed ? t('portal.verdict.passed') : t('portal.verdict.notPassed')}
+            {t(word)}
           </span>
         </div>
       )}

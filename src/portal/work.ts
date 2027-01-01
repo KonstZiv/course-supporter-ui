@@ -86,11 +86,12 @@ function extensionOf(name: string): string | null {
 }
 
 /**
- * Whether the server reads the file as an archive, the only form of a project: by
- * the end of its name, "Dockerfile.zip" too.
+ * Whether the server opens the file as an archive, the only form of a project: by
+ * the end of its name, "Dockerfile.zip" too. A ".gz" that is not a ".tar.gz" is one
+ * file packed: the server takes it and then cannot open it.
  */
 export const isArchive = ({ name }: File) =>
-  ARCHIVES.some((end) => name.normalize('NFKC').toLowerCase().endsWith(end))
+  /\.(zip|tgz|tar\.gz)$/.test(name.normalize('NFKC').toLowerCase())
 
 /** Why this file cannot be sent among these; null — as far as is known here, it can. */
 export function fileProblem(

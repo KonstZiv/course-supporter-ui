@@ -5,7 +5,7 @@
 
 import type { Language } from '../i18n/languages'
 import { localeOf } from '../i18n/languages'
-import { translate } from '../i18n/translate'
+import { translate, type MessageKey } from '../i18n/translate'
 import { PortalApiError } from './api/portalClient'
 import { flowError } from './recoveryTexts'
 
@@ -24,12 +24,28 @@ export function retryMinutes(err: unknown): number | null {
   return Math.max(1, Math.ceil(err.retryAfter / 60))
 }
 
-/** The sentence of a 429: with the minutes to wait when the server named them. */
+/** Longer than this a wait is said in hours. */
+const LONGEST_IN_MINUTES = 90
+
+/** Which of the limits of an enrollment is reached, by ``detail.limit``. */
+const BY_LIMIT = new Map<unknown, MessageKey>([
+  ['course', 'portal.join.limited.course'],
+  ['email', 'portal.join.limited.email'],
+  ['network', 'portal.join.limited.network'],
+])
+
+/** The sentence of a 429: with the reason and the time to wait when the server named them. */
 export function rateLimitedText(language: Language, err: unknown): string {
   const minutes = retryMinutes(err)
-  return minutes === null
-    ? flowError(language, 'rateLimited')
-    : translate(language, 'portal.common.rateLimited', { minutes })
+  if (minutes === null) return flowError(language, 'rateLimited')
+  const { detail } = ((err as PortalApiError).body ?? {}) as { detail?: { limit?: unknown } | null }
+  const sentence = BY_LIMIT.get(detail?.limit)
+  if (sentence === undefined) return translate(language, 'portal.common.rateLimited', { minutes })
+  const time =
+    minutes <= LONGEST_IN_MINUTES
+      ? translate(language, 'portal.join.limited.minutes', { n: minutes })
+      : translate(language, 'portal.join.limited.hours', { n: Math.ceil(minutes / 60) })
+  return translate(language, sentence, { time })
 }
 
 /** Whether a failure is a 429. */

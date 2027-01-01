@@ -96,13 +96,15 @@ const treeOf = (item: PortalMaterialItem): PortalMaterialTreeNode => ({
 /** The tree and the list as the server gives them together: newest first. */
 function given(attempts: PortalSubmissionListItem[], more: Partial<PortalMaterialItem> = {}) {
   const [last] = attempts
+  const scored = attempts.filter((a) => a.presentation.state === 'reviewed' && a.score !== null)
+  const best = scored.sort((a, b) => b.score! - a.score!)[0]
   api.courseMaterials.mockResolvedValue(
     treeOf(
       step({
         overlay: {
           presentation: last?.presentation ?? null,
           last: last ? { score: last.score, verdict: last.verdict } : null,
-          best: null,
+          best: best ? { score: best.score, verdict: best.verdict } : null,
         },
         ...more,
       }),

@@ -1,5 +1,6 @@
 import type { Translate } from '../i18n/LanguageContext'
 import type { MessageKey } from '../i18n/translate'
+import { purposeKey } from '../utils/materialPurpose'
 import type { PortalMaterialItem, PortalSourceType } from './types'
 
 // What a step of a lesson is, and what it is for. The first is read off the
@@ -47,28 +48,16 @@ const BY_KIND: Record<Kind, MessageKey> = {
   material: 'portal.lesson.purpose.material',
 }
 
-/** By the server's codes (``MaterialPurpose``); one it adds later is not here. */
-const BY_AUTHOR = new Map<string, MessageKey>([
-  ['lecture_video', 'portal.lesson.purpose.lectureVideo'],
-  ['short_test', 'portal.lesson.purpose.shortTest'],
-  ['slides', 'portal.lesson.purpose.slides'],
-  ['notes', 'portal.lesson.purpose.notes'],
-  ['lesson_test', 'portal.lesson.purpose.lessonTest'],
-  ['homework', 'portal.lesson.purpose.requiredHomework'],
-  ['extra_homework', 'portal.lesson.purpose.extraHomework'],
-  ['task_data', 'portal.lesson.purpose.taskData'],
-])
-
 /** The words for what a step is for: its author's, else by its kind. */
 export function purposeOf(item: Fields & Pick<PortalMaterialItem, 'purpose'>): MessageKey {
-  return BY_AUTHOR.get(item.purpose ?? '') ?? BY_KIND[kindOf(item)]
+  return purposeKey(item.purpose, item.task_type) ?? BY_KIND[kindOf(item)]
 }
 
 /** The same with how long the step is, where the server knows it. */
 export function purposeAndLength(t: Translate, item: PortalMaterialItem): string {
   const { duration_sec: seconds, question_count: questions, slide_count: slides } = item
   let length: string | null = null
-  if (seconds != null) {
+  if (seconds) {
     length = t('portal.lesson.minutes', { n: Math.max(1, Math.round(seconds / 60)) })
   } else if (questions) length = t('portal.lesson.questions', { count: questions })
   else if (slides) length = t('portal.lesson.slides', { count: slides })

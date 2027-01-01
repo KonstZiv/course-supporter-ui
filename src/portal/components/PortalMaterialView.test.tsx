@@ -64,7 +64,7 @@ describe('PortalMaterialView render matrix', () => {
     fireEvent.click(play)
     const iframe = container.querySelector('iframe')
     expect(iframe?.getAttribute('src')).toMatch(
-      /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1$/,
+      /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1&/,
     )
     expect(affordance()).toBeInTheDocument()
   })
