@@ -1,6 +1,7 @@
 import type { Lesson } from './lessons'
 import { kindOf } from './purpose'
 import { isReviewed, isUnderReview } from './presentationPhrases'
+import { isNotCounted } from '../utils/materialPurpose'
 import type {
   PortalAttemptResult,
   PortalMaterialItem,
@@ -49,9 +50,7 @@ export function newsOf(
     .map(({ id, presentation: { state } }) => `${id} ${state}`)
 }
 
-const NOT_COUNTED = ['extra_homework', 'task_data']
-
-const isCounted = (item: PortalMaterialItem) => !NOT_COUNTED.includes(item.purpose ?? '')
+const isCounted = (item: PortalMaterialItem) => !isNotCounted(item.purpose ?? '')
 
 // Of several projects in a lesson the student does one.
 const isChoice = (item: PortalMaterialItem) => kindOf(item) === 'project' && isCounted(item)
