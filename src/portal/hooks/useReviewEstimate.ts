@@ -32,7 +32,7 @@ interface EstimateState {
  *
  * ``askAgain`` asks once more with the same file and language, once the units
  * the panel waited for have come; ``refresh`` does when the units have changed by
- * themselves, a review having settled its own; ``refused`` takes the server's 402
+ * themselves, a review having settled its own, and quietly; ``refused`` takes the server's 402
  * in place of the estimate.
  */
 export function useReviewEstimate(
@@ -49,11 +49,16 @@ export function useReviewEstimate(
   const language = useLanguage()
 
   const ask = useCallback(
-    (sent: File | null | undefined, sentLanguage: string | null, afterWait: boolean) => {
+    (
+      sent: File | null | undefined,
+      sentLanguage: string | null,
+      afterWait: boolean,
+      quiet = false,
+    ) => {
       const asked = ++latest.current
       setState((s) => ({ ...s, outcome: { status: 'pending' } }))
       if (sent === undefined) return
-      portalApi.estimateTask(taskId, sent, sentLanguage).then(
+      portalApi.estimateTask(taskId, sent, sentLanguage, quiet).then(
         (estimate) => {
           if (asked !== latest.current) return
           setState({ outcome: { status: 'ready', estimate, afterWait }, last: estimate })
@@ -81,7 +86,7 @@ export function useReviewEstimate(
   )
 
   const refresh = useCallback(
-    () => ask(file, responseLanguage, false),
+    () => ask(file, responseLanguage, false, true),
     [ask, file, responseLanguage],
   )
 

@@ -102,7 +102,7 @@ describe('PortalTestForm — units', () => {
     mockedEstimate.mockResolvedValue(testEstimate())
     renderForm()
     await settle()
-    expect(mockedEstimate).toHaveBeenCalledWith('task-1', null, null)
+    expect(mockedEstimate).toHaveBeenCalledWith('task-1', null, null, false)
   })
 
   it('passes the same response_language to estimate and submitTest', async () => {
@@ -138,11 +138,11 @@ describe('PortalTestForm — units', () => {
     )
 
     await screen.findByRole('option', { name: 'English' })
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'ukr')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'ukr', false)
 
     fireEvent.change(screen.getByLabelText('Мова рецензії'), { target: { value: 'eng' } })
     await settle()
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'eng')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'eng', false)
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'а) так' }))
     fireEvent.click(sendBtn()!)

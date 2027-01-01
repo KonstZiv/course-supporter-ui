@@ -405,6 +405,26 @@ describe('while a work is under review the list is read again', () => {
     expect(screen.getByText('Відкрити / Завантажити')).toBeVisible()
   })
 
+  it.each<[PortalPresentationState, boolean]>([
+    ['in_progress', true],
+    ['reviewed', false],
+  ])('the first list came after a work was sent, on "refresh", and it is %s: still on the text — %s', async (state, stays) => {
+    attempts = [attempt('a', 'reviewed', 60)]
+    task = { overlay: null }
+    instead = (request) => (LIST.test(request) ? { status: 500, body: null } : undefined)
+    await open()
+    choose('new.py')
+    await pass()
+    attempts = [attempt('new', state), attempt('a', 'reviewed', 60)]
+    await send()
+    instead = () => undefined
+    await refresh()
+    expect(row('new')).toBeVisible()
+    const text = screen.getByText('Відкрити / Завантажити')
+    if (stays) expect(text).toBeVisible()
+    else expect(text).not.toBeVisible()
+  })
+
   it('"refresh" while one is asked quietly: the answer to the student counts', async () => {
     attempts = [attempt('b', 'in_progress')]
     await open()
@@ -493,6 +513,36 @@ describe('the result comes', () => {
     await pass(10 * SECOND)
     await pass()
     expect(counter()).toBe('Заняття пройдено, вітаємо!')
+  })
+
+  it.each<[string, RegExp]>([
+    ['the price of the next work', /estimate$/],
+    ['its review', /submissions\/b$/],
+    ['the replies to it', /submissions\/b\/comments$/],
+  ])('%s, asked for because of it, could not be read: the files chosen stay', async (_, what) => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    fireEvent.click(within(row('b')).getByRole('button'))
+    choose()
+    await pass()
+    const page = screen.getByRole('main')
+    const before = times(what)
+    let failed = false
+    instead = (request) => {
+      if (failed || !what.test(request)) return undefined
+      failed = true
+      throw new TypeError('Failed to fetch')
+    }
+    await come(attempt('b', 'reviewed'))
+    expect(failed).toBe(true)
+    expect(screen.queryByTestId('service-status-banner')).toBeNull()
+    await pass(10 * SECOND)
+    await pass(10 * SECOND)
+    await pass()
+    expect(screen.getByRole('main')).toBe(page)
+    expect(screen.getByText('next.py')).toBeVisible()
+    expect(times(what)).toBeGreaterThan(before)
+    expect(screen.getByText('Рецензія на b')).toBeVisible()
   })
 
   it('this very attempt is open: the review takes the place of the word that it is checked', async () => {

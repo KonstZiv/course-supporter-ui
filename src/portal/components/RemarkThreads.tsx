@@ -125,9 +125,12 @@ interface FormState {
 export function RemarkThreads({
   submissionId,
   structure,
+  quiet = false,
 }: {
   submissionId: string
   structure: ReviewStructureV1 | null
+  /** The review has come by itself: these are read as quietly. */
+  quiet?: boolean
 }) {
   const language = useLanguage()
   const t = useT()
@@ -173,7 +176,7 @@ export function RemarkThreads({
     setHasError(false)
 
     portalApi
-      .remarkThreads(submissionId)
+      .remarkThreads(submissionId, quiet)
       .then((data) => {
         if (!active) return
         setThreadsData(data)
@@ -191,7 +194,7 @@ export function RemarkThreads({
     return () => {
       active = false
     }
-  }, [submissionId, remarkItems.length])
+  }, [submissionId, remarkItems.length, quiet])
 
   // Nothing to show yet, but the page is not whole either (`usePlace`).
   if (remarkItems.length > 0 && loading) return <div data-absent hidden />

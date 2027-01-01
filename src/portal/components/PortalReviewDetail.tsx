@@ -220,6 +220,9 @@ function ReviewTouch({
   )
 }
 
+/** A review that has come by itself and could not be read is asked for again after this long, in milliseconds. */
+const READ_AGAIN = 10_000
+
 // Inline review detail for one attempt (Phase 6 / T4b, c3b; Q1 — expanded row,
 // not a route). Rendered by state (Q6):
 //   reviewed  → fetch the detail, render review_markdown via the shared
@@ -260,28 +263,38 @@ export function PortalReviewDetail({
   const reviewed = isReviewed(presentation.state)
   const [detail, setDetail] = useState<PortalSubmissionDetail | null>(null)
   const [error, setError] = useState(false)
+  // Opened while under review: what comes then comes by itself, and is read quietly.
+  const [quiet] = useState(!reviewed)
   const language = useLanguage()
   const t = useT()
 
   useEffect(() => {
     if (!reviewed) return // every other state renders from the row alone
     let active = true
+    let again: number | undefined
     setDetail(null)
     setError(false)
-    portalApi
-      .submission(submissionId)
-      .then((d) => {
-        if (active) setDetail(d)
-      })
-      .catch((err) => {
-        if (!active) return
-        if (err instanceof PortalApiError && err.status === 401) return // centralised
-        setError(true)
-      })
+    const read = () =>
+      portalApi
+        .submission(submissionId, quiet)
+        .then((d) => {
+          if (!active) return
+          setDetail(d)
+          setError(false)
+        })
+        .catch((err) => {
+          if (!active) return
+          const over = err instanceof PortalApiError && err.status === 401
+          if (over && !quiet) return // centralised
+          setError(true)
+          if (quiet && !over) again = window.setTimeout(read, READ_AGAIN)
+        })
+    void read()
     return () => {
       active = false
+      window.clearTimeout(again)
     }
-  }, [submissionId, reviewed])
+  }, [submissionId, reviewed, quiet])
 
   if (!reviewed) {
     // One branch for the four states that have no review to show. The sentence
@@ -366,6 +379,7 @@ export function PortalReviewDetail({
         <RemarkThreads
           submissionId={submissionId}
           structure={detail.structure}
+          quiet={quiet}
         />
       )}
       {detail.review_markdown && (

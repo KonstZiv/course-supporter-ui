@@ -240,13 +240,13 @@ describe('table 5.1 — what the student sees before sending', () => {
         'Перевірка цього завдання коштує приблизно 5 юнітів. У вас доступно 20 юнітів.',
       ),
     ).toBeInTheDocument()
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, null)
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, null, false)
 
     const file = pickFile()
     const line = await screen.findByText(
       'Перевірка цього завдання коштує приблизно 8 юнітів. У вас доступно 20 юнітів.',
     )
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, null)
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, null, false)
     expect(line.closest('.bg-sun-pale')).not.toBeNull()
     expect(submitBtn()).toBeEnabled()
   })
@@ -275,7 +275,7 @@ describe('table 5.1 — what the student sees before sending', () => {
     fireEvent.change(screen.getByLabelText('Файл рішення'), { target: { files: [] } })
     await settle()
     expect(mockedEstimate).toHaveBeenCalledTimes(3)
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, null)
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, null, false)
   })
 
   it('switching review language re-estimates with the exact language submitted', async () => {
@@ -308,15 +308,15 @@ describe('table 5.1 — what the student sees before sending', () => {
     )
 
     await screen.findByRole('option', { name: 'English' })
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'ukr')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'ukr', false)
 
     const file = pickFile()
     await settle()
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, 'ukr')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, 'ukr', false)
 
     fireEvent.change(screen.getByLabelText('Мова рецензії'), { target: { value: 'eng' } })
     await settle()
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, 'eng')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, 'eng', false)
 
     fireEvent.click(submitBtn()!)
     await waitFor(() => expect(mockedSubmit).toHaveBeenCalledTimes(1))
@@ -402,7 +402,7 @@ describe('5.2 — the not-enough panel and the way back after buying', () => {
     await settle()
     expect(mockedBalance).toHaveBeenCalledTimes(3)
     expect(mockedEstimate).toHaveBeenCalledTimes(3)
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, null)
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', file, null, false)
 
     expect(screen.getByText('Юнітів тепер вистачає.')).toBeInTheDocument()
     expect(submitBtn()).toBeEnabled()

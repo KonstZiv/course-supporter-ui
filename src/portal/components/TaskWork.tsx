@@ -157,6 +157,8 @@ export function TaskWork({
 
   /** The attempts already seen reviewed; null until the list has come once. */
   const known = useRef<string[] | null>(null)
+  // A first list that comes only after a work is sent has no news the student missed.
+  const sent = useRef(false)
   const [start] = useState({ back: !!kept, reviewed: !!newest && isReviewed(newest.state) })
   const handleListed = useCallback(
     (listed: PortalSubmissionListItem[] | null, asked: boolean) => {
@@ -174,7 +176,7 @@ export function TaskWork({
       onListed(listed)
       // From here on the result on screen is of this attempt, whatever is sent next.
       setView((v) => (v.attempt === null && listed[0] ? { ...v, attempt: listed[0].id } : v))
-      if (!come || !(asked || first)) return
+      if (!come || !(asked || (first && !sent.current))) return
       if (asked) goTo('remarks', come)
       // Not from under the eyes of a student who has begun to read.
       else if (!start.back && window.scrollY <= 0) {
@@ -189,8 +191,7 @@ export function TaskWork({
     // A result on screen stays; one that is not gives way to the work just sent.
     setView((v) => (v.part === 'remarks' ? v : { ...v, attempt: null }))
     setReloadKey((n) => n + 1)
-    // A first list that comes only now has no news the student has missed.
-    known.current ??= []
+    sent.current = true
     onSubmitted()
   }
 

@@ -125,7 +125,7 @@ describe('RemarkThreads — visibility conditions', () => {
     )
 
     await waitFor(() => {
-      expect(mockedRemarkThreads).toHaveBeenCalledWith('sub-1')
+      expect(mockedRemarkThreads).toHaveBeenCalledWith('sub-1', false)
     })
     expect(container.firstChild).toBeNull()
   })

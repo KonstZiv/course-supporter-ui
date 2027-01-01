@@ -290,8 +290,8 @@ function authGet<T>(path: string, quiet = false): Promise<T> {
 // Same bearer + 401-clear-redirect contract as authGet; non-401 errors (422
 // validation, 409 readiness, network) throw a PortalApiError the caller renders
 // inline.
-function authPost<T>(path: string, body: FormData): Promise<T> {
-  return authFetch<T>(path, { method: 'POST', body })
+function authPost<T>(path: string, body: FormData, quiet = false): Promise<T> {
+  return authFetch<T>(path, { method: 'POST', body }, undefined, quiet)
 }
 
 // Authenticated JSON request (R3): the recovery-email set/change, the
@@ -338,13 +338,19 @@ export const portalApi = {
   // file — the task's typical price; with one — the price of that file (read
   // by the doors, never stored). A file the doors refuse is a 422 with their
   // code, as the submission would be: read it with ``doorRefusal``.
-  estimateTask: (taskId: string, file?: File | null, responseLanguage?: string | null) => {
+  estimateTask: (
+    taskId: string,
+    file?: File | null,
+    responseLanguage?: string | null,
+    quiet = false,
+  ) => {
     const body = new FormData()
     if (file) body.append('file', file)
     if (responseLanguage) body.append('response_language', responseLanguage)
     return authPost<PortalReviewEstimate>(
       `/api/v1/portal/tasks/${taskId}/estimate`,
       body,
+      quiet,
     )
   },
   submitTest: (taskId: string, body: PortalTestSubmitRequest) =>
@@ -374,14 +380,16 @@ export const portalApi = {
       `/api/v1/portal/tasks/${taskId}/submissions`,
       quiet,
     ),
-  submission: (submissionId: string) =>
+  submission: (submissionId: string, quiet = false) =>
     authGet<PortalSubmissionDetail>(
       `/api/v1/portal/submissions/${submissionId}`,
+      quiet,
     ),
   // Task 12a: Remark comments and replies
-  remarkThreads: (submissionId: string) =>
+  remarkThreads: (submissionId: string, quiet = false) =>
     authGet<RemarkThreads>(
       `/api/v1/portal/submissions/${submissionId}/comments`,
+      quiet,
     ),
   replyToRemark: (submissionId: string, req: CreateRemarkComment) =>
     postAuthJson<RemarkComment>(
