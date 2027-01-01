@@ -150,6 +150,7 @@ export function PortalMaterialView({
       lesson={lesson}
       purpose={purposeOf(item)}
       look={look}
+      tall={media.kind === 'external' && media.url?.includes('/shorts/')}
       className={className}
     >
       {shown}

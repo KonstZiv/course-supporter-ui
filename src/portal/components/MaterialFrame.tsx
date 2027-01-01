@@ -4,6 +4,7 @@ import { clsx } from 'clsx'
 import { useT } from '../../i18n/LanguageContext'
 import type { MessageKey } from '../../i18n/translate'
 import type { FullScreen } from '../hooks/useFullScreen'
+import { layDown, letTurn } from '../phoneTurn'
 
 /** How long what has just come under the pointer takes no presses, in milliseconds. */
 const DEAF_MS = 400
@@ -67,6 +68,9 @@ function wayBack({ block, top, height }: Reading, from: number): number {
  * length of its line and scrolls inside. The page behind scrolls along with it, so
  * a reload and closing find the same place in the text (`usePlace`).
  *
+ * In the browser's own full screen a phone is laid on its side for what stands on
+ * the dark ground, unless it is ``tall``.
+ *
  * Without ``full`` — in a task — it is only what holds the material.
  */
 export function MaterialFrame({
@@ -74,6 +78,7 @@ export function MaterialFrame({
   lesson,
   purpose,
   look,
+  tall = false,
   className,
   children,
 }: {
@@ -81,6 +86,8 @@ export function MaterialFrame({
   lesson?: string
   purpose: MessageKey
   look: 'screen' | 'file' | 'text'
+  /** Taller than wide, where only its address tells: a YouTube short. */
+  tall?: boolean
   className?: string
   children: ReactNode
 }) {
@@ -188,14 +195,30 @@ export function MaterialFrame({
     }
   }, [open, frame, opener, isText])
 
+  const laid = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      if (laid.current) letTurn()
+      laid.current = false
+    }
+  }, [open])
+
   const own = useRef(false)
+  const dark = look === 'screen'
   useEffect(() => {
     if (!full || full.frame === null) return
+    const shown = full.frame
+    const lay = () => {
+      if (!dark || laid.current || document.fullscreenElement !== shown) return
+      laid.current = layDown(shown, tall)
+    }
     const changed = () => {
-      if (document.fullscreenElement === full.frame) {
+      if (document.fullscreenElement === shown) {
         own.current = true
         // Granted only after the student had closed it.
         if (!full.wanted.current) document.exitFullscreen().catch(() => undefined)
+        else lay()
       } else if (document.fullscreenElement === null && own.current) {
         own.current = false
         full.leave()
@@ -206,13 +229,17 @@ export function MaterialFrame({
     }
     document.addEventListener('fullscreenchange', changed)
     window.addEventListener('keydown', onKey)
+    // By these the size of a slide and of a video is known; they do not bubble.
+    shown.addEventListener('load', lay, true)
+    shown.addEventListener('loadedmetadata', lay, true)
     return () => {
+      shown.removeEventListener('load', lay, true)
+      shown.removeEventListener('loadedmetadata', lay, true)
       document.removeEventListener('fullscreenchange', changed)
       window.removeEventListener('keydown', onKey)
     }
-  }, [full])
+  }, [full, dark, tall])
 
-  const dark = look === 'screen'
   return (
     <div ref={place} className={className}>
       <div
