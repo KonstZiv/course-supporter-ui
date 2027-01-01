@@ -57,7 +57,7 @@ export function purposeOf(item: Fields & Pick<PortalMaterialItem, 'purpose'>): M
 export function purposeAndLength(t: Translate, item: PortalMaterialItem): string {
   const { duration_sec: seconds, question_count: questions, slide_count: slides } = item
   let length: string | null = null
-  if (seconds != null) {
+  if (seconds) {
     length = t('portal.lesson.minutes', { n: Math.max(1, Math.round(seconds / 60)) })
   } else if (questions) length = t('portal.lesson.questions', { count: questions })
   else if (slides) length = t('portal.lesson.slides', { count: slides })

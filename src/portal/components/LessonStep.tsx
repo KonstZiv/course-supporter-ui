@@ -86,7 +86,7 @@ export function LessonStep({
   onView?: (view: TaskView) => void
   // The server has given a material it did not have as opened: by now it has.
   onOpened?: () => void
-  // The attempts at a test have an outcome the course on screen does not (``newsOf``).
+  // The attempts have an outcome the course on screen does not (``newsOf``).
   onNews?: (news: string[]) => void
   onSubmitted: () => void
 }) {
@@ -112,13 +112,19 @@ export function LessonStep({
   useEffect(() => {
     now.current = { item, onNews }
   }, [item, onNews])
-  const handleListed = useCallback((attempts: PortalSubmissionListItem[] | null) => {
-    if (attempts === null) return
-    const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
-    setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+  const tellNews = useCallback((attempts: PortalSubmissionListItem[]) => {
     const news = newsOf(attempts, now.current.item.overlay)
     if (news.length > 0) now.current.onNews?.(news)
   }, [])
+  const handleListed = useCallback(
+    (attempts: PortalSubmissionListItem[] | null) => {
+      if (attempts === null) return
+      const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
+      setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+      tellNews(attempts)
+    },
+    [tellNews],
+  )
 
   const handleSubmitted = () => {
     setAttemptsReload((n) => n + 1)
@@ -262,6 +268,7 @@ export function LessonStep({
         courseLanguage={courseLanguage}
         view={view}
         onView={onView}
+        onListed={tellNews}
         onSubmitted={onSubmitted}
       />
     )
@@ -299,6 +306,7 @@ export function LessonStep({
           )}
           <PortalSubmissionsList
             taskId={item.id}
+            task={item}
             reloadKey={attemptsReload}
             onLoaded={handleListed}
           />
