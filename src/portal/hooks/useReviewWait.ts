@@ -5,6 +5,8 @@ import { PortalApiError } from '../api/portalClient'
 const OFTEN = 10_000
 const SELDOM = 30_000
 const LONG = 5 * 60_000
+/** A phone that changes its network may leave a request without an answer for good: it is given this long. */
+const LOST = 60_000
 
 /**
  * What a reading that failed leaves: ``awaited`` — it was quiet, and asking again may
@@ -20,8 +22,9 @@ export function failureOf(err: unknown, quiet: boolean): Failure {
 
 /**
  * While ``waiting``: ``read`` is called again and again, the next time once it has
- * answered or failed. Never in a tab out of view; at once when the student comes
- * back to it, even if an answer is still awaited: a phone may have cut it off.
+ * answered or failed, or is ``LOST``. Never in a tab out of view; at once when the
+ * student comes back to it, even if an answer is still awaited: a phone may have cut
+ * it off.
  */
 export function useReviewWait(waiting: boolean, read: () => Promise<unknown>) {
   const latest = useRef(read)
@@ -35,12 +38,14 @@ export function useReviewWait(waiting: boolean, read: () => Promise<unknown>) {
     let timer: number | undefined
     let asked = 0
     const wait = () => {
+      window.clearTimeout(timer)
       timer = window.setTimeout(look, Date.now() - since < LONG ? OFTEN : SELDOM)
     }
     const look = () => {
       window.clearTimeout(timer)
       if (document.visibilityState !== 'visible') return
       const request = ++asked
+      timer = window.setTimeout(look, LOST)
       void latest.current().finally(() => {
         if (request === asked) wait()
       })

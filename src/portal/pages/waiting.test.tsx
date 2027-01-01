@@ -316,6 +316,27 @@ describe('while a work is under review the list is read again', () => {
     expect(times(LIST)).toBe(4)
   })
 
+  it('no answer and no failure: asked anew in a minute, and the late answer changes nothing', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    const lost = later()
+    instead = (request) => (LIST.test(request) ? lost.answer : undefined)
+    await pass(10 * SECOND)
+    await pass(59 * SECOND)
+    expect(times(LIST)).toBe(2)
+    const old = attempts
+    attempts = [attempt('b', 'reviewed')]
+    instead = () => undefined
+    await pass(SECOND)
+    await pass()
+    expect(times(LIST)).toBe(3)
+    expect(row('b')).toHaveTextContent('88/100')
+    await lost.give({ body: old })
+    expect(row('b')).toHaveTextContent('88/100')
+    await pass(10 * SECOND)
+    expect(times(LIST)).toBe(4)
+  })
+
   it('quietly: the rows stay as they are while the answer is awaited, and when there is none', async () => {
     attempts = [attempt('b', 'in_progress')]
     await open()
