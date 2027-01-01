@@ -1,9 +1,22 @@
 import { useEffect, useRef } from 'react'
+import { PortalApiError } from '../api/portalClient'
 
 /** While a review is awaited its list is read this often; after ``LONG`` — ``SELDOM``. In milliseconds. */
 const OFTEN = 10_000
 const SELDOM = 30_000
 const LONG = 5 * 60_000
+
+/**
+ * What a reading that failed leaves: ``awaited`` — it was quiet, and asking again may
+ * help; ``ended`` — it was quiet, and the session is over; ``final`` — any other.
+ */
+export type Failure = 'awaited' | 'ended' | 'final'
+export function failureOf(err: unknown, quiet: boolean): Failure {
+  if (!quiet) return 'final'
+  if (!(err instanceof PortalApiError)) return 'awaited'
+  if (err.status === 401) return 'ended'
+  return err.status === 429 || err.status >= 500 ? 'awaited' : 'final'
+}
 
 /**
  * While ``waiting``: ``read`` is called again and again, the next time once it has

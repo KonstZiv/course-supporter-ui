@@ -26,7 +26,7 @@ import {
 import { encodingDisplayName, shouldReportEncoding } from '../encodingNames'
 import { touchErrorMessage } from '../submissionCodes'
 import { verdictWord, type Judged } from '../verdict'
-import { useReviewWait } from '../hooks/useReviewWait'
+import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import { BuyUnitsLink } from './billing/UnitsCost'
 import { SessionOver } from './SessionOver'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
@@ -261,8 +261,7 @@ export function PortalReviewDetail({
   const { id: submissionId, presentation } = row
   const reviewed = isReviewed(presentation.state)
   const [detail, setDetail] = useState<PortalSubmissionDetail | null>(null)
-  // ``awaited``: it will be asked for again; ``ended``: the session is over.
-  const [failure, setFailure] = useState<'awaited' | 'final' | 'ended' | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
   // The number of the latest request: an answer to any other is out of date.
   const latest = useRef(0)
   // Opened while under review: what comes then comes by itself, and is read quietly.
@@ -279,10 +278,8 @@ export function PortalReviewDetail({
       setFailure(null)
     } catch (err) {
       if (request !== latest.current) return
-      const status = err instanceof PortalApiError ? err.status : null
-      if (status === 401 && !quiet) return // centralised
-      if (status === 401) setFailure('ended')
-      else setFailure(quiet && (status === null || status === 429 || status >= 500) ? 'awaited' : 'final')
+      if (!quiet && err instanceof PortalApiError && err.status === 401) return // centralised
+      setFailure(failureOf(err, quiet))
     }
   }, [submissionId, quiet])
 

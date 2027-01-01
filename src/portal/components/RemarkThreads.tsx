@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { portalApi, PortalApiError, replyRefusal } from '../api/portalClient'
 import type {
@@ -9,7 +9,9 @@ import type {
   ReviewStructureV1,
 } from '../types'
 import { formatCount, noteLength } from '../studentNote'
+import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import { MarkdownContent } from './MarkdownContent'
+import { SessionOver } from './SessionOver'
 import {
   DEFAULT_COMMENT_LIMIT,
   DEFAULT_COMMENT_MAX_CHARS,
@@ -157,7 +159,9 @@ export function RemarkThreads({
 
   const [threadsData, setThreadsData] = useState<RemarkThreadsType | null>(null)
   const [loading, setLoading] = useState(true)
-  const [hasError, setHasError] = useState(false)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  // The number of the latest request: an answer to any other is out of date.
+  const latest = useRef(0)
   const [formState, setFormState] = useState<FormState | null>(null)
   const [successNotices, setSuccessNotices] = useState<Record<string, string>>({})
 
@@ -165,42 +169,41 @@ export function RemarkThreads({
   // The remark whose button takes the focus once its form is gone.
   const returnFocusTo = useRef<string | null>(null)
 
+  const read = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const data = await portalApi.remarkThreads(submissionId, quiet)
+      if (request !== latest.current) return
+      setThreadsData(data)
+      setFailure(null)
+    } catch (err) {
+      if (request !== latest.current) return
+      if (!quiet && err instanceof PortalApiError && err.status === 401) return // handled centrally
+      setFailure(failureOf(err, quiet))
+    }
+    setLoading(false)
+  }, [submissionId, quiet])
+
   useEffect(() => {
     if (remarkItems.length === 0) {
       setLoading(false)
       return
     }
-
-    let active = true
+    const requests = latest
     setLoading(true)
-    setHasError(false)
-
-    portalApi
-      .remarkThreads(submissionId, quiet)
-      .then((data) => {
-        if (!active) return
-        setThreadsData(data)
-        setLoading(false)
-      })
-      .catch((err) => {
-        if (!active) return
-        if (err instanceof PortalApiError && err.status === 401) {
-          return // handled centrally
-        }
-        setHasError(true)
-        setLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [submissionId, remarkItems.length, quiet])
+    setFailure(null)
+    void read()
+    return () => void requests.current++
+  }, [read, remarkItems.length])
+  useReviewWait(failure === 'awaited', read)
 
   // Nothing to show yet, but the page is not whole either (`usePlace`).
   if (remarkItems.length > 0 && loading) return <div data-absent hidden />
 
+  if (failure === 'ended') return <SessionOver />
+
   // If there are no remarks with item_id, or request failed, render nothing
-  if (remarkItems.length === 0 || hasError || loading || !threadsData) {
+  if (remarkItems.length === 0 || failure !== null || loading || !threadsData) {
     return null
   }
 

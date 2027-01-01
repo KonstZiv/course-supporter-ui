@@ -137,6 +137,7 @@ const asked: string[] = []
 const times = (what: RegExp) => asked.filter((request) => what.test(request)).length
 const LIST = /^GET .*\/tasks\/h1\/submissions$/
 const REVIEW = /^GET .*\/submissions\/b$/
+const REPLIES = /^GET .*\/submissions\/b\/comments$/
 const SESSION_OVER = 'Сесія закінчилась — увійдіть знову.'
 const COURSE = /^GET .*\/courses\/r\/materials$/
 
@@ -562,14 +563,16 @@ describe('the result comes', () => {
     expect(screen.getByText('next.py')).toBeVisible()
     expect(times(what)).toBeGreaterThan(before)
     expect(screen.getByText('Рецензія на b')).toBeVisible()
+    expect(screen.getByText('Репліки до зауважень')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeEnabled()
   })
 
   /** The attempt is open, its result comes, and the review itself is answered with ``answer``. */
-  const unread = async (answer: () => Answer) => {
+  const unread = async (answer: () => Answer, what = REVIEW) => {
     attempts = [attempt('b', 'in_progress')]
     await open()
     fireEvent.click(within(row('b')).getByRole('button'))
-    instead = (request) => (REVIEW.test(request) ? answer() : undefined)
+    instead = (request) => (what.test(request) ? answer() : undefined)
     await come(attempt('b', 'reviewed'))
   }
 
@@ -598,10 +601,14 @@ describe('the result comes', () => {
     expect(screen.getByText('Не вдалося завантажити рецензію.')).toBeVisible()
   })
 
-  it('the session is over when its review is read: it is said in its place', async () => {
-    await unread(() => ({ status: 401, body: null }))
-    await pass(MINUTE)
-    expect(times(REVIEW)).toBe(1)
+  it.each([
+    ['its review is', REVIEW],
+    ['the replies to it are', REPLIES],
+  ])('the session is over when %s read: it is said in its place', async (_, what) => {
+    await unread(() => ({ status: 401, body: null }), what)
+    await pass()
+    await pass(5 * SECOND)
+    expect(times(what)).toBe(1)
     expect(screen.queryByText('Не вдалося завантажити рецензію.')).toBeNull()
     expect(usePortalSession.getState().token).toBe('jwt')
     fireEvent.click(screen.getByRole('button', { name: SESSION_OVER }))
