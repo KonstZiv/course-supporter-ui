@@ -102,6 +102,13 @@ function redirectToLogin(tenantId: string | null, notice?: SignInNotice): void {
   }
 }
 
+/** Ends a session known to be over and takes the student to sign in, and back here. */
+export function signInAgain(): void {
+  const { tenantId, clear } = usePortalSession.getState()
+  clear()
+  redirectToLogin(tenantId)
+}
+
 // Lines on one page of the student's statement, as on the author's.
 const STATEMENT_PAGE_SIZE = 50
 
@@ -235,7 +242,7 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
 // ``quiet`` — the page asks by itself, again and again. Nothing of it is said, neither
 // that the server is away nor that it is back: then the page is drawn anew. And a
 // session that is over is not ended under the hands of a student who may be writing:
-// the next thing they ask for will tell them.
+// the page says so (``SessionOver``), and the next thing they ask for ends it.
 async function authFetch<T>(
   path: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},

@@ -21,6 +21,7 @@ import { notOpenedCountLabel } from '../rejectionReasons'
 import type { Judged } from '../verdict'
 import { PortalReviewDetail } from './PortalReviewDetail'
 import { Score } from './Score'
+import { SessionOver } from './SessionOver'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 
 // Compact per-attempt chip. Reads the server's own answer about THIS attempt
@@ -72,8 +73,9 @@ function AttemptChip({
 //
 // While an attempt is under review the list reads itself again (``useReviewWait``),
 // without a spinner, and a reading that failed is not said: the next one tries
-// again. An outcome that has come is said over the list and spoken, and moves
-// neither the page nor the focus. The button to refresh stays, for the impatient.
+// again. Only the end of the session is, and then it asks no more. An outcome that
+// has come is said over the list and spoken, and moves neither the page nor the
+// focus. The button to refresh stays, for the impatient.
 export function PortalSubmissionsList({
   taskId,
   task,
@@ -102,6 +104,8 @@ export function PortalSubmissionsList({
   // After an outcome the list is read once more: the course that was to show it too
   // may not have come, and is asked for with the list (``onLoaded``).
   const [onceMore, setOnceMore] = useState(false)
+  // A quiet reading found the session over: there is nothing to ask with.
+  const [ended, setEnded] = useState(false)
   const language = useLanguage()
   const t = useT()
   const [refreshNonce, setRefreshNonce] = useState(0)
@@ -127,8 +131,10 @@ export function PortalSubmissionsList({
         setState('ready')
         onLoaded?.(rows, asked.current)
       } catch (err) {
-        if (quiet || request !== latest.current) return
-        if (err instanceof PortalApiError && err.status === 401) return // centralised
+        if (request !== latest.current) return
+        const signedOut = err instanceof PortalApiError && err.status === 401
+        if (quiet) return setEnded(signedOut)
+        if (signedOut) return // centralised
         setState('failed')
         onLoaded?.(null, false)
       }
@@ -144,6 +150,7 @@ export function PortalSubmissionsList({
     const requests = latest
     setState('loading')
     setNews(0)
+    setEnded(false)
     void read(false)
     return () => void requests.current++
   }, [read, reloadKey, refreshNonce])
@@ -153,7 +160,7 @@ export function PortalSubmissionsList({
     state === 'ready' || (state === 'failed' && reloadKey === 0)
       ? onceMore || items.some((it) => isUnderReview(it.presentation.state))
       : state === 'failed'
-  useReviewWait(waiting, () => read(true))
+  useReviewWait(waiting && !ended, () => read(true))
 
   return (
     <section className="space-y-3">
@@ -180,9 +187,11 @@ export function PortalSubmissionsList({
       {createPortal(
         <div role="status" className="sr-only">
           {news > 0 && <p key={news}>{t('portal.attempts.ready')}</p>}
+          {ended && <p>{t('portal.door.status.sessionEnded')}</p>}
         </div>,
         document.body,
       )}
+      {ended && <SessionOver />}
       {state === 'loading' && (
         <div data-absent className="flex items-center gap-2 text-ink-muted text-sm py-3">
           <Loader2 size={16} className="animate-spin" />

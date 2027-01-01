@@ -136,6 +136,8 @@ let instead: (request: string, signal?: AbortSignal | null) => Answer | Promise<
 const asked: string[] = []
 const times = (what: RegExp) => asked.filter((request) => what.test(request)).length
 const LIST = /^GET .*\/tasks\/h1\/submissions$/
+const REVIEW = /^GET .*\/submissions\/b$/
+const SESSION_OVER = 'Сесія закінчилась — увійдіть знову.'
 const COURSE = /^GET .*\/courses\/r\/materials$/
 
 async function server(url: string, init: RequestInit = {}) {
@@ -360,6 +362,23 @@ describe('while a work is under review the list is read again', () => {
     expect(usePortalSession.getState().token).toBeNull()
   })
 
+  it('the session is over by then: it is said and spoken, and the list is asked for no more', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    choose()
+    instead = () => ({ status: 401, body: null })
+    await pass(10 * SECOND)
+    await pass(10 * MINUTE)
+    await turn('hidden')
+    await turn('visible')
+    expect(times(LIST)).toBe(2)
+    expect(row('b')).toHaveTextContent('На перевірці')
+    expect(screen.getByText('next.py')).toBeVisible()
+    expect(screen.getByText(SESSION_OVER, { selector: '[role="status"] *' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: SESSION_OVER }))
+    expect(usePortalSession.getState().token).toBeNull()
+  })
+
   it('the server is said to be away: an answer that came quietly does not draw the page anew', async () => {
     attempts = [attempt('b', 'in_progress')]
     await open()
@@ -543,6 +562,50 @@ describe('the result comes', () => {
     expect(screen.getByText('next.py')).toBeVisible()
     expect(times(what)).toBeGreaterThan(before)
     expect(screen.getByText('Рецензія на b')).toBeVisible()
+  })
+
+  /** The attempt is open, its result comes, and the review itself is answered with ``answer``. */
+  const unread = async (answer: () => Answer) => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    fireEvent.click(within(row('b')).getByRole('button'))
+    instead = (request) => (REVIEW.test(request) ? answer() : undefined)
+    await come(attempt('b', 'reviewed'))
+  }
+
+  it('its review could not be read: asked for as the list is, and not in a hidden tab', async () => {
+    await unread(() => ({ status: 503, body: null }))
+    expect(screen.getByText('Не вдалося завантажити рецензію.')).toBeVisible()
+    expect(times(REVIEW)).toBe(1)
+    await pass(10 * SECOND)
+    expect(times(REVIEW)).toBe(2)
+    await turn('hidden')
+    await pass(20 * MINUTE)
+    expect(times(REVIEW)).toBe(2)
+    instead = () => undefined
+    await turn('visible')
+    await pass()
+    expect(times(REVIEW)).toBe(3)
+    expect(screen.getByText('Рецензія на b')).toBeVisible()
+    await pass(MINUTE)
+    expect(times(REVIEW)).toBe(3)
+  })
+
+  it.each([403, 404, 422])('the server refuses its review, %i: asked for once', async (status) => {
+    await unread(() => ({ status, body: null }))
+    await pass(MINUTE)
+    expect(times(REVIEW)).toBe(1)
+    expect(screen.getByText('Не вдалося завантажити рецензію.')).toBeVisible()
+  })
+
+  it('the session is over when its review is read: it is said in its place', async () => {
+    await unread(() => ({ status: 401, body: null }))
+    await pass(MINUTE)
+    expect(times(REVIEW)).toBe(1)
+    expect(screen.queryByText('Не вдалося завантажити рецензію.')).toBeNull()
+    expect(usePortalSession.getState().token).toBe('jwt')
+    fireEvent.click(screen.getByRole('button', { name: SESSION_OVER }))
+    expect(usePortalSession.getState().token).toBeNull()
   })
 
   it('this very attempt is open: the review takes the place of the word that it is checked', async () => {

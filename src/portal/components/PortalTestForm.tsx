@@ -68,7 +68,7 @@ export function PortalTestForm({
   // The course's own language (ISO 639-3) off the tree root: the "course
   // language" option sends the code it names, as the file form does.
   courseLanguage?: string | null
-  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // Ids of the attempts no longer under review: the "sent" notice lives until
   // the attempt it announces is one of them.
   settledIds?: string[]
   onSubmitted: (submissionId: string) => void

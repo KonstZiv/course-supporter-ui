@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from './MarkdownContent'
 import { RemarkThreads } from './RemarkThreads'
 import { Loader2 } from 'lucide-react'
@@ -26,7 +26,9 @@ import {
 import { encodingDisplayName, shouldReportEncoding } from '../encodingNames'
 import { touchErrorMessage } from '../submissionCodes'
 import { verdictWord, type Judged } from '../verdict'
+import { useReviewWait } from '../hooks/useReviewWait'
 import { BuyUnitsLink } from './billing/UnitsCost'
+import { SessionOver } from './SessionOver'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { Message } from '../../i18n/Message'
 
@@ -220,9 +222,6 @@ function ReviewTouch({
   )
 }
 
-/** A review that has come by itself and could not be read is asked for again after this long, in milliseconds. */
-const READ_AGAIN = 10_000
-
 // Inline review detail for one attempt (Phase 6 / T4b, c3b; Q1 — expanded row,
 // not a route). Rendered by state (Q6):
 //   reviewed  → fetch the detail, render review_markdown via the shared
@@ -262,39 +261,40 @@ export function PortalReviewDetail({
   const { id: submissionId, presentation } = row
   const reviewed = isReviewed(presentation.state)
   const [detail, setDetail] = useState<PortalSubmissionDetail | null>(null)
-  const [error, setError] = useState(false)
+  // ``awaited``: it will be asked for again; ``ended``: the session is over.
+  const [failure, setFailure] = useState<'awaited' | 'final' | 'ended' | null>(null)
+  // The number of the latest request: an answer to any other is out of date.
+  const latest = useRef(0)
   // Opened while under review: what comes then comes by itself, and is read quietly.
   const [quiet] = useState(!reviewed)
   const language = useLanguage()
   const t = useT()
 
+  const read = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const d = await portalApi.submission(submissionId, quiet)
+      if (request !== latest.current) return
+      setDetail(d)
+      setFailure(null)
+    } catch (err) {
+      if (request !== latest.current) return
+      const status = err instanceof PortalApiError ? err.status : null
+      if (status === 401 && !quiet) return // centralised
+      if (status === 401) setFailure('ended')
+      else setFailure(quiet && (status === null || status === 429 || status >= 500) ? 'awaited' : 'final')
+    }
+  }, [submissionId, quiet])
+
   useEffect(() => {
     if (!reviewed) return // every other state renders from the row alone
-    let active = true
-    let again: number | undefined
+    const requests = latest
     setDetail(null)
-    setError(false)
-    const read = () =>
-      portalApi
-        .submission(submissionId, quiet)
-        .then((d) => {
-          if (!active) return
-          setDetail(d)
-          setError(false)
-        })
-        .catch((err) => {
-          if (!active) return
-          const over = err instanceof PortalApiError && err.status === 401
-          if (over && !quiet) return // centralised
-          setError(true)
-          if (quiet && !over) again = window.setTimeout(read, READ_AGAIN)
-        })
+    setFailure(null)
     void read()
-    return () => {
-      active = false
-      window.clearTimeout(again)
-    }
-  }, [submissionId, reviewed, quiet])
+    return () => void requests.current++
+  }, [read, reviewed])
+  useReviewWait(failure === 'awaited', read)
 
   if (!reviewed) {
     // One branch for the four states that have no review to show. The sentence
@@ -326,14 +326,18 @@ export function PortalReviewDetail({
   // reviewed. The unread files come from the ROW, so the caveat is on screen
   // before the review is — it does not depend on the fetch, and a student
   // should not read a score for a second believing the whole work was graded.
-  if (error) {
+  if (failure !== null) {
     return (
       <div className="space-y-3">
         <RecoveredEncodingBlock encoding={row.recovered_encoding} />
         <NotOpenedBlock entries={row.not_opened} />
-        <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
-          {t('portal.review.loadFailed')}
-        </div>
+        {failure === 'ended' ? (
+          <SessionOver />
+        ) : (
+          <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
+            {t('portal.review.loadFailed')}
+          </div>
+        )}
       </div>
     )
   }
