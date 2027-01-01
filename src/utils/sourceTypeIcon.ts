@@ -24,6 +24,8 @@ export function sourceTypeMeta(language: Language, type: string) {
       // The same strong neutral as code: the palette has no chromatic hue
       // left for a seventh kind (task 07c).
       return { label: translate(language, 'panel.sourceType.testObject'), icon: 'ListChecks', color: 'text-ink' }
+    case 'data':
+      return { label: translate(language, 'panel.sourceType.data'), icon: 'Database', color: 'text-ink' }
     default:
       return { label: type, icon: 'File', color: 'text-ink-muted' }
   }

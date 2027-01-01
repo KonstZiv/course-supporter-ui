@@ -8,6 +8,8 @@ export type SourceType =
   | 'audio'
   | 'code'
   | 'test_object'
+  // A file handed out with a task: nothing to read, nothing to reprocess.
+  | 'data'
 // The three states the server actually derives (backend ``MaterialState``:
 // PENDING > READY > ERROR — orm.py). ``raw`` / ``integrity_broken`` were phantom
 // UI-only values the wire never carries (deferred to Phase 2.x); narrowed
@@ -15,6 +17,17 @@ export type SourceType =
 export type DocumentState = 'pending' | 'ready' | 'error'
 export type MaterialRole = 'educational' | 'methodological'
 export type AssignmentType = 'test' | 'short_task' | 'task' | 'project'
+// What a material is for, in its author's word; students read it beside the
+// step (backend ``MaterialPurpose``).
+export type MaterialPurpose =
+  | 'lecture_video'
+  | 'short_test'
+  | 'slides'
+  | 'notes'
+  | 'lesson_test'
+  | 'homework'
+  | 'extra_homework'
+  | 'task_data'
 
 // Informational queue-wait hint on a successful intake (DD-3.3c-I-B). The UI
 // localizes the surrounding copy; this carries only the numbers.
@@ -133,6 +146,8 @@ export interface AuthoredDocumentSummary {
   // other document and for a test whose state could not be read. Optional: a
   // backend without the field reads as ``null``.
   test_state?: TestState | null
+  // Optional: an older backend does not send it, and then it cannot be set.
+  purpose?: MaterialPurpose | null
 }
 
 // A test's publication state on the author's tree (task Б2).

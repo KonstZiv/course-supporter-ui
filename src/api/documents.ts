@@ -5,6 +5,7 @@ import type {
   AuthoredDocumentResponse,
   ConfirmFileRolesRequest,
   DocumentStructureResponse,
+  MaterialPurpose,
   MaterialRole,
   ProcessingEstimate,
   ProjectBaseAttachResponse,
@@ -127,6 +128,8 @@ export const documentsApi = {
       task_type?: AssignmentType | null
       // The author's own name; ``null`` gives the automatic one back.
       title?: string | null
+      // ``null`` takes it off; a field left out changes nothing.
+      purpose?: MaterialPurpose | null
     },
   ) =>
     api.patch<AuthoredDocumentResponse>(
