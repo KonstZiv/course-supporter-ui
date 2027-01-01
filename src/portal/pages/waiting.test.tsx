@@ -204,6 +204,12 @@ const refresh = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Оновити список спроб' }))
   await pass()
 }
+/** The next list shows the attempt with its outcome. */
+const come = async (...now: PortalSubmissionListItem[]) => {
+  attempts = now
+  await pass(10 * SECOND)
+  await pass()
+}
 const counter = () => screen.getAllByText(/^(Пройдено|Заняття пройдено)/)[0]!.textContent
 
 beforeEach(() => {
@@ -481,12 +487,6 @@ describe('while a work is under review the list is read again', () => {
 })
 
 describe('the result comes', () => {
-  const come = async (...now: PortalSubmissionListItem[]) => {
-    attempts = now
-    await pass(10 * SECOND)
-    await pass()
-  }
-
   it.each([
     ['three columns', WIDE],
     ['two columns', 1024],
@@ -727,6 +727,88 @@ describe('the result comes', () => {
     await what()
     expect(inList(READY)).toBeNull()
     expect(spoken()).toEqual([])
+  })
+})
+
+describe('a review that comes above the form', () => {
+  const VIEW = 800
+  const BEFORE = 100
+  const AFTER = 500
+  type Rect = { top: number; left?: number }
+  const put = (el: Element, top: number, left: number, width: number, height: number) =>
+    (el.getBoundingClientRect = () => new DOMRect(left, top, width, height))
+  /**
+   * The attempt is open, 100 px tall, its top at ``box``; the comment is written, its
+   * field at ``field`` before the review comes and makes the attempt 400 px taller.
+   */
+  const comes = async (box: number, field: Rect, { writing = true, turned = false } = {}) => {
+    const watched: [Element, () => void][] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly seen: () => void
+        constructor(seen: () => void) {
+          this.seen = seen
+        }
+        observe(el: Element) {
+          watched.push([el, this.seen])
+        }
+        disconnect() {}
+      },
+    )
+    vi.stubGlobal('innerHeight', VIEW)
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    let height = BEFORE
+    let width = 600
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width)
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    fireEvent.click(within(row('b')).getByRole('button'))
+    const comment = screen.getByLabelText('Коментар')
+    if (writing) act(() => comment.focus())
+    await come(attempt('b', 'reviewed'))
+    expect(watched).toHaveLength(1)
+    const [el, seen] = watched[0]!
+    expect(el).toHaveTextContent('Рецензія на b')
+    height = AFTER
+    if (turned) width = 400
+    const { top, left = 0 } = field
+    put(el, box, 0, width, AFTER)
+    put(el.closest('section')!, box - 50, 0, width, AFTER + 50)
+    put(comment, left < width ? top + AFTER - BEFORE : top, left, 500, 80)
+    seen()
+    return scrollBy
+  }
+  afterEach(() => void vi.restoreAllMocks())
+
+  it.each<[string, number, Rect, object]>([
+    ['they write in the form', 200, { top: 350 }, {}],
+    ['they write, the attempt partly out of sight', -50, { top: 100 }, {}],
+    ['they have gone past the attempt', -300, { top: 900 }, { writing: false }],
+  ])('%s: the page goes on by as much as has come', async (_, box, field, more) => {
+    const scrollBy = await comes(box, field, more)
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: AFTER - BEFORE, behavior: 'instant' })
+  })
+
+  it.each<[string, number, Rect, object]>([
+    ['they look at the attempt', 200, { top: 350 }, { writing: false }],
+    ['they look at it, the field they wrote in below the screen', 200, { top: 900 }, {}],
+    ['the form stands beside it', 200, { top: 720, left: 700 }, {}],
+    ['the screen is turned', 200, { top: 350 }, { turned: true }],
+  ])('%s: the page stays', async (_, box, field, more) => {
+    expect(await comes(box, field, more)).not.toHaveBeenCalled()
+  })
+
+  it('the browser does not do the same on top of it, until the attempt is left', async () => {
+    const anchoring = () => document.documentElement.style.overflowAnchor
+    attempts = [attempt('b', 'in_progress'), attempt('a', 'reviewed', 60)]
+    await open()
+    fireEvent.click(within(row('b')).getByRole('button'))
+    expect(anchoring()).toBe('none')
+    fireEvent.click(within(row('a')).getByRole('button'))
+    expect(anchoring()).toBe('')
   })
 })
 

@@ -1,6 +1,8 @@
+import { useRef, useState } from 'react'
 import { clsx } from 'clsx'
 import type { PortalAttemptResult, PortalSubmissionListItem, PortalVerdict } from '../types'
 import { attemptDate, isReviewed } from '../presentationPhrases'
+import { useStill } from '../hooks/useStill'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { PortalReviewDetail } from './PortalReviewDetail'
 
@@ -56,8 +58,12 @@ export function AttemptResult({
   alreadyPassed: boolean
 }) {
   const language = useLanguage()
+  const box = useRef<HTMLDivElement>(null)
+  // Opened before it was reviewed: the review will come by itself.
+  const [awaited] = useState(!isReviewed(row.presentation.state))
+  useStill(box, awaited)
   return (
-    <div className="space-y-4">
+    <div ref={box} className="space-y-4">
       <p className="break-words text-sm text-ink-muted">
         {[row.original_filename, attemptDate(language, row.created_at)].filter(Boolean).join(' · ')}
       </p>

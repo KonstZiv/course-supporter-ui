@@ -89,7 +89,7 @@ export function PortalSubmissionsList({
   task?: Judged
   reloadKey: number
   // Step Д: the attempts this list currently shows, reported upward so the
-  // submit form can retire its "sent" notice once the attempt is visible here,
+  // submit form can retire its "sent" notice once the attempt is not under review,
   // and the page can show a result; null — they could not be read, which a quiet
   // reading never says. ``asked``: it was the student who refreshed the list.
   onLoaded?: (attempts: PortalSubmissionListItem[] | null, asked: boolean) => void
