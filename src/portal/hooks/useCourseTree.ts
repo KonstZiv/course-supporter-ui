@@ -42,7 +42,7 @@ export function useCourseTree(rootId: string | undefined) {
     const request = ++asked.current
     if (!quiet) upToDate.current = request
     try {
-      const fresh = await portalApi.courseMaterials(rootId)
+      const fresh = await portalApi.courseMaterials(rootId, quiet)
       if (request < upToDate.current) return onMissed?.()
       upToDate.current = request
       setTree(fresh)

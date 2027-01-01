@@ -232,9 +232,10 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
-// ``quiet`` — the page asks by itself, again and again: its failure is not said, not
-// even that the server is away, and a session that is over is not ended under the
-// hands of a student who may be writing. The next thing they ask for will tell them.
+// ``quiet`` — the page asks by itself, again and again. Nothing of it is said, neither
+// that the server is away nor that it is back: then the page is drawn anew. And a
+// session that is over is not ended under the hands of a student who may be writing:
+// the next thing they ask for will tell them.
 async function authFetch<T>(
   path: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
@@ -274,7 +275,7 @@ async function authFetch<T>(
     }
     throw apiError
   }
-  useServiceStatus.getState().recover()
+  if (!quiet) useServiceStatus.getState().recover()
   return res.json() as Promise<T>
 }
 
@@ -360,9 +361,10 @@ export const portalApi = {
   submissionPolicy: () =>
     authGet<SubmissionPolicyResponse>('/api/v1/portal/submission-policy'),
   courses: () => authGet<PortalCourseListItem[]>('/api/v1/portal/courses'),
-  courseMaterials: (rootId: string) =>
+  courseMaterials: (rootId: string, quiet = false) =>
     authGet<PortalMaterialTreeNode>(
       `/api/v1/portal/courses/${rootId}/materials`,
+      quiet,
     ),
   material: (materialId: string) =>
     authGet<PortalMediaResponse>(`/api/v1/portal/materials/${materialId}`),

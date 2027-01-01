@@ -263,14 +263,16 @@ describe('while a work is under review the list is read again', () => {
     expect(times(LIST)).toBe(1)
   })
 
-  it('no more once the result has come', async () => {
+  it('once more after the result has come, and no more', async () => {
     attempts = [attempt('b', 'in_progress')]
     await open()
     attempts = [attempt('b', 'reviewed')]
     await pass(10 * SECOND)
     expect(times(LIST)).toBe(2)
+    await pass(10 * SECOND)
     await pass(5 * MINUTE)
-    expect(times(LIST)).toBe(2)
+    expect(times(LIST)).toBe(3)
+    expect(times(COURSE)).toBe(2)
   })
 
   it('no more once the student is on another step', async () => {
@@ -306,8 +308,9 @@ describe('while a work is under review the list is read again', () => {
     expect(row('b')).toHaveTextContent('88/100')
     await stuck.give(body([attempt('b', 'in_progress')]))
     expect(row('b')).toHaveTextContent('88/100')
+    await pass(10 * SECOND)
     await pass(5 * MINUTE)
-    expect(times(LIST)).toBe(3)
+    expect(times(LIST)).toBe(4)
   })
 
   it('quietly: the rows stay as they are while the answer is awaited, and when there is none', async () => {
@@ -355,6 +358,22 @@ describe('while a work is under review the list is read again', () => {
     expect(screen.getByLabelText('Коментар')).toHaveValue('мій коментар')
     await refresh()
     expect(usePortalSession.getState().token).toBeNull()
+  })
+
+  it('the server is said to be away: an answer that came quietly does not draw the page anew', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    choose()
+    instead = (request) => {
+      if (/^POST .*submissions$/.test(request)) throw new TypeError('Failed to fetch')
+      return undefined
+    }
+    await send()
+    const file = screen.getByText('next.py')
+    expect(screen.getByTestId('service-status-banner')).toBeVisible()
+    await pass(10 * SECOND)
+    expect(times(LIST)).toBe(2)
+    expect(file).toBeInTheDocument()
   })
 
   it('a work sent, and its list not read: it is asked for until it comes', async () => {
@@ -457,6 +476,23 @@ describe('the result comes', () => {
     expect(screen.getByLabelText('Коментар')).toHaveFocus()
     expect(screen.getByLabelText('Мова рецензії')).toHaveValue('eng')
     expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeEnabled()
+  })
+
+  it('the course with the new mark could not be read: nothing is said, and it is read with the next list', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    instead = (request) => {
+      if (COURSE.test(request)) throw new TypeError('Failed to fetch')
+      return undefined
+    }
+    await come(attempt('b', 'reviewed'))
+    expect(inList(READY)).toBeVisible()
+    expect(counter()).toBe('Пройдено 1 з 2 кроків')
+    expect(screen.queryByTestId('service-status-banner')).toBeNull()
+    instead = () => undefined
+    await pass(10 * SECOND)
+    await pass()
+    expect(counter()).toBe('Заняття пройдено, вітаємо!')
   })
 
   it('this very attempt is open: the review takes the place of the word that it is checked', async () => {

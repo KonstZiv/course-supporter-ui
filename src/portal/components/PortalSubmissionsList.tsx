@@ -99,6 +99,9 @@ export function PortalSubmissionsList({
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   // How many outcomes have come since the student last did something about them.
   const [news, setNews] = useState(0)
+  // After an outcome the list is read once more: the course that was to show it too
+  // may not have come, and is asked for with the list (``onLoaded``).
+  const [onceMore, setOnceMore] = useState(false)
   const language = useLanguage()
   const t = useT()
   const [refreshNonce, setRefreshNonce] = useState(0)
@@ -117,7 +120,9 @@ export function PortalSubmissionsList({
         if (request !== latest.current) return
         const before = over.current
         over.current = rows.filter((r) => isOver(r.presentation.state)).map((r) => r.id)
-        if (before && over.current.some((id) => !before.includes(id))) setNews((n) => n + 1)
+        const come = over.current.some((id) => before?.includes(id) === false)
+        if (come) setNews((n) => n + 1)
+        setOnceMore(come)
         setItems(rows)
         setState('ready')
         onLoaded?.(rows, asked.current)
@@ -146,7 +151,7 @@ export function PortalSubmissionsList({
   // A work just sent is under review even if the list that would say so has not come.
   const waiting =
     state === 'ready' || (state === 'failed' && reloadKey === 0)
-      ? items.some((it) => isUnderReview(it.presentation.state))
+      ? onceMore || items.some((it) => isUnderReview(it.presentation.state))
       : state === 'failed'
   useReviewWait(waiting, () => read(true))
 
