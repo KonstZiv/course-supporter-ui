@@ -190,7 +190,12 @@ export function MaterialFrame({
       // Closed by "back". The window of the browser's full screen may be wider and
       // taller: the lines of the page are longer there, and the page shorter.
       if (document.fullscreenElement) {
-        document.exitFullscreen().then(toPlace, () => undefined)
+        const left = () => {
+          toPlace()
+          // Until now the browser gave the focus to nothing outside its full screen.
+          if (document.activeElement === document.body) button?.focus({ preventScroll: true })
+        }
+        document.exitFullscreen().then(left, () => undefined)
       }
     }
   }, [open, frame, opener, isText])

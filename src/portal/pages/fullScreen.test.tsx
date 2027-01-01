@@ -454,13 +454,52 @@ describe('the browser’s own full screen', () => {
   })
 
   it('refused: the window is all of it, and nothing is said', async () => {
-    const { request } = giveFullScreen()
-    request.mockRejectedValue(new TypeError('Permissions check failed'))
+    giveFullScreen()
+    // Not a mock: one of those looks at its own promise, which then counts as caught.
+    Element.prototype.requestFullscreen = () =>
+      Promise.reject(new TypeError('Permissions check failed'))
     await open('slides')
-    const frame = await widen()
-    await act(async () => undefined)
+    let frame: HTMLElement | null = null
+    const unhandled = await unhandledDuring(async () => (frame = await widen()))
+    expect(unhandled).toEqual([])
     expect(wide()).toBe(frame)
+    expect(window.history.state).toMatchObject({ usr: { full: true } })
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  /** As in a browser: what is outside of its full screen takes no focus. */
+  const guardFocus = () => {
+    const focus = HTMLElement.prototype.focus
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, how) {
+      if (document.fullscreenElement?.contains(this) !== false) focus.call(this, how)
+    })
+  }
+
+  it('"back" out of it: the focus is on the button that opened it', async () => {
+    const { become } = giveFullScreen()
+    guardFocus()
+    await open('slides')
+    await become(await widen())
+    await back()
+    await closed()
+    await waitFor(() => expect(opener()).toHaveFocus())
+    expect(document.fullscreenElement).toBeNull()
+  })
+
+  it('"back" out of it, and the student is elsewhere before it is left: they stay there', async () => {
+    const { become, exit } = giveFullScreen()
+    guardFocus()
+    let leave!: () => void
+    exit.mockReturnValue(new Promise<void>((done) => (leave = done)))
+    await open('slides')
+    await become(await widen())
+    await back()
+    await closed()
+    await become(null)
+    const link = screen.getAllByRole('link')[0]!
+    link.focus()
+    await act(async () => leave())
+    expect(link).toHaveFocus()
   })
 
   it('left by the browser (Esc, a gesture): the material closes', async () => {

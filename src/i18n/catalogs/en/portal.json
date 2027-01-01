@@ -282,6 +282,8 @@
   "portal.slides.next": "Next",
   "portal.youtube.playLabel": "Play video: {title}",
   "portal.youtube.play": "Play video",
+  "portal.youtube.continues": "It will continue from {time}.",
+  "portal.youtube.fromStart": "Start from the beginning",
   "portal.youtube.notice": "The video is hosted on YouTube. When you press play, your browser will connect to YouTube (Google) servers.",
   "portal.lesson.allLessons": "{course}, all lessons",
   "portal.lesson.position": "Step {n} of {total}. {purpose}",

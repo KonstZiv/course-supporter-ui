@@ -17,6 +17,8 @@ export interface Watched {
   at: (seconds: number, length: number) => void
   /** Written down at once: the video was stopped. */
   keep: () => void
+  /** The next time, and now, it starts as if it had never been opened. */
+  forget: () => void
 }
 
 /**
@@ -62,6 +64,11 @@ export function useWatched(materialId: string): Watched {
         if (Date.now() - keptAt.current >= WRITE_EVERY) keep()
       },
       keep,
+      forget: () => {
+        heard.current = null
+        const { studentId } = usePortalSession.getState()
+        if (studentId !== null) keepWatched(studentId, materialId, null)
+      },
     }),
     [keep, materialId],
   )

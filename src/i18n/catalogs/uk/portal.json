@@ -282,6 +282,8 @@
   "portal.slides.next": "Далі",
   "portal.youtube.playLabel": "Відтворити відео: {title}",
   "portal.youtube.play": "Відтворити відео",
+  "portal.youtube.continues": "Продовжиться з {time}.",
+  "portal.youtube.fromStart": "Почати спочатку",
   "portal.youtube.notice": "Відео розміщено на YouTube. Після натискання ваш браузер звернеться до серверів YouTube (Google).",
   "portal.lesson.allLessons": "{course}, усі заняття",
   "portal.lesson.position": "Крок {n} з {total}. {purpose}",
