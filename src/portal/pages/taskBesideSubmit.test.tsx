@@ -133,6 +133,8 @@ async function openStep(width: number, address = STEP) {
   })
   render(<RouterProvider router={router} />)
   await screen.findByRole('heading', { level: 2, name: 'Позивний' })
+  // The step takes the focus to its name a moment after it is on screen.
+  await act(async () => {})
   return router
 }
 
