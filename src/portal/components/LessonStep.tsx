@@ -142,7 +142,9 @@ export function LessonStep({
 
   // What the answer names — a slide, a recording — comes after it from the storage, and
   // may not. The material is then read anew like one not read: its links are new too.
+  // And it opens at the slide it was left at.
   const [broken, setBroken] = useState(false)
+  const [slideNow, setSlideNow] = useState(slide)
   const tries = useRetry(error !== null || broken)
   useEffect(() => {
     if (!hasContent) return
@@ -247,9 +249,12 @@ export function LessonStep({
         <PortalMaterialView
           media={media}
           item={item}
-          slide={slide}
-          onSlide={onSlide}
-          onBroken={() => setBroken(true)}
+          slide={slideNow}
+          onSlide={(turnedTo) => {
+            setSlideNow(turnedTo)
+            onSlide?.(turnedTo)
+          }}
+          onBroken={setBroken}
           lesson={lesson}
           full={widens}
         />

@@ -1189,6 +1189,37 @@ describe('the server was away, and is back', () => {
     expect(shown()).toBeVisible()
   })
 
+  it.each([
+    ['of a material', 'has not come either: that one is asked for anew', { kind: 'material', task_type: null }, false],
+    ['of a material', 'has come: nothing is', { kind: 'material', task_type: null }, true],
+    // A task does not open over the whole screen, so the page is not drawn anew with it.
+    ['of a task', 'has not come either: that one is asked for anew', {}, false],
+    ['of a task', 'has come: nothing is', {}, true],
+  ] as const)('a slide %s did not come, and the next, turned to as the server is back, %s', async (_, __, kind, came) => {
+    task = { ...kind, source_type: 'presentation' }
+    const urls = [1, 2, 3].map((n) => `https://files.example/${n}`)
+    instead = (request, signal) => {
+      if (/materials\/h1$/.test(request)) return body({ kind: 'slides', url: null, slide_urls: urls })
+      return times(COURSE) > 1 && COURSE.test(request) ? silence(signal) : undefined
+    }
+    await open('h1')
+    const turnTo = (n: number) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Далі' }))
+      return screen.getByRole('img', { name: `Слайд ${n}` })
+    }
+    fireEvent.error(turnTo(2))
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await pass(15 * SECOND)
+    expect(banner()).toBeNull()
+    const third = turnTo(3)
+    if (came) fireEvent.load(third)
+    else fireEvent.error(third)
+    await pass(2 * SECOND)
+    await pass()
+    expect(times(/materials\/h1$/)).toBe(came ? 1 : 2)
+    expect(screen.getByRole('img', { name: 'Слайд 3' })).toBeVisible()
+  })
+
   it('what did come from the storage is left as it is', async () => {
     task = { kind: 'material', task_type: null, source_type: 'presentation' }
     const stored: typeof instead = (request) =>

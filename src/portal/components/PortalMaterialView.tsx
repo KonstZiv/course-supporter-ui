@@ -142,8 +142,8 @@ export function PortalMaterialView({
   item: PortalMaterialItem
   slide?: number
   onSlide?: (slide: number) => void
-  /** A slide or a recording has not come from the storage. */
-  onBroken?: () => void
+  /** True — a slide or a recording has not come from the storage; false — a slide has after all. */
+  onBroken?: (broken: boolean) => void
   /** The name of the lesson, over a material on the whole screen. */
   lesson?: string
   /** None — the material does not open over the whole screen: a task's own. */
