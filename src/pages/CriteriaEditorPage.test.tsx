@@ -110,11 +110,9 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(
-          'Перелік критеріїв ще не складено. Його складе перша подача роботи студента — або складіть його зараз, щоб переглянути й поправити до того, як студенти почнуть здавати роботи.',
-        ),
+        await screen.findByText(/Критеріїв цього завдання ще немає/),
       ).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Скласти перелік зараз' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Скласти критерії' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Оновити' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Правити перелік' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Повернути перелік системи' })).toBeNull()
@@ -127,7 +125,7 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(/Перелік критеріїв складається зараз/),
+        await screen.findByText(/Складаємо критерії/),
       ).toBeInTheDocument()
 
       const refreshBtn = screen.getByRole('button', { name: 'Оновити' })
@@ -161,9 +159,7 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(
-          /Перелік критеріїв ще не складено: обробку тексту завдання не завершено/,
-        ),
+        await screen.findByText(/Завдання ще не оброблено/),
       ).toBeInTheDocument()
       const backLinks = screen.getAllByRole('link', { name: 'До курсу' })
       expect(backLinks.length).toBeGreaterThanOrEqual(1)
@@ -177,13 +173,15 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(
-          /сервіс, що його складає, був тимчасово недоступний/,
-        ),
+        await screen.findByText(/сервіс тимчасово недоступний/),
+      ).toBeInTheDocument()
+      // Trying again is the next step here, not a letter.
+      expect(
+        screen.getByRole('button', { name: 'Скласти критерії' }),
       ).toBeInTheDocument()
       expect(
-        screen.getByRole('link', { name: /Написати адміністраторові/ }),
-      ).toBeInTheDocument()
+        screen.queryByRole('link', { name: /Написати адміністраторові/ }),
+      ).toBeNull()
     })
 
     it('handles not_composed with limit_reached', async () => {
@@ -194,9 +192,7 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(
-          /завдання завелике для обмежень, що зараз діють у системі/,
-        ),
+        await screen.findByText(/повтор тут не допоможе/),
       ).toBeInTheDocument()
       expect(
         screen.getByRole('link', { name: /Написати адміністраторові/ }),
@@ -211,9 +207,7 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(
-          /не вдалося скласти через внутрішню помилку системи/,
-        ),
+        await screen.findByText(/повтор тут не допоможе/),
       ).toBeInTheDocument()
       expect(
         screen.getByRole('link', { name: /Написати адміністраторові/ }),
@@ -228,12 +222,10 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       renderPage()
 
       expect(
-        await screen.findByText(
-          /для поточної версії завдання ще не складався, а роботи студентів уже чекають/,
-        ),
+        await screen.findByText(/Критеріїв цього завдання ще немає/),
       ).toBeInTheDocument()
       expect(
-        screen.getByRole('link', { name: /Написати адміністраторові/ }),
+        screen.getByRole('button', { name: 'Скласти критерії' }),
       ).toBeInTheDocument()
     })
 
@@ -590,7 +582,7 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       fireEvent.click(refreshBtn)
 
       expect(
-        await screen.findByText(/Перелік критеріїв ще не складено/),
+        await screen.findByText(/Критеріїв цього завдання ще немає/),
       ).toBeInTheDocument()
     })
 
@@ -613,7 +605,7 @@ describe('CriteriaEditorPage (spec §3, A2)', () => {
       fireEvent.click(retryBtn)
 
       expect(
-        await screen.findByText(/Перелік критеріїв ще не складено/),
+        await screen.findByText(/Критеріїв цього завдання ще немає/),
       ).toBeInTheDocument()
     })
 

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, Loader2, Plus, X } from 'lucide-react'
 import { documentsApi } from '../api/documents'
 import { criteriaApi, criteriaRefusal } from '../api/criteria'
 import { ApiError } from '../api/client'
-import { useT } from '../i18n/LanguageContext'
+import { useLanguage, useT } from '../i18n/LanguageContext'
 import { useCourseStore } from '../stores/course'
 import { documentLabel } from '../utils/documentLabel'
 import { testEditorPath } from '../utils/testAddress'
@@ -18,7 +18,13 @@ import { EditorBar } from '../components/criteriaEditor/EditorBar'
 import { useCriteriaEditor } from '../components/criteriaEditor/useCriteriaEditor'
 import { ConfirmDialog } from '../components/testEditor/ConfirmDialog'
 import { ContactAdmin } from '../components/ui/ContactAdmin'
+import { ComposeDialog } from '../components/criteriaEditor/ComposeDialog'
+import { ComposeProblemNotice } from '../components/criteriaEditor/ComposeProblemNotice'
+import { composeProblemOf, useComposeWindow } from '../hooks/useComposeWindow'
 import { CRITERIA_LIMITS } from '../utils/criteriaRules'
+import { composePriceOf } from '../utils/composePrice'
+import { criteriaState, isComposing } from '../utils/criteriaState'
+import { formatNumber } from '../utils/units'
 import type { AuthoredDocumentResponse, CriteriaView } from '../types/api'
 
 type PageError =
@@ -28,6 +34,19 @@ type PageError =
   | { kind: 'noAccess' }
   | { kind: 'tooManyRequests' }
   | { kind: 'failedLoad' }
+
+/** What the compose window was opened for. */
+interface Composing {
+  kind: 'first' | 'again'
+  /** A list is in force, so the server is asked to compose it anew. */
+  again: boolean
+}
+
+/** Whether a refusal carries the service's code `code`. */
+function isCoded(err: ApiError, code: string): boolean {
+  const refusal = criteriaRefusal(err.body)
+  return refusal?.kind === 'coded' && refusal.code === code
+}
 
 interface CriteriaEditorFormProps {
   criteria: CriteriaView
@@ -298,8 +317,18 @@ function CriteriaEditorForm({
   )
 }
 
+/**
+ * Keyed by the task: the route keeps one instance when only the id changes, and
+ * a window, a refusal or a message of one task must not reach another.
+ */
 export function CriteriaEditorPage() {
   const { documentId } = useParams<{ documentId: string }>()
+  return <CriteriaOfTask key={documentId} />
+}
+
+function CriteriaOfTask() {
+  const { documentId } = useParams<{ documentId: string }>()
+  const language = useLanguage()
   const t = useT()
   const tree = useCourseStore((s) => s.tree)
 
@@ -321,17 +350,11 @@ export function CriteriaEditorPage() {
     is5xx?: boolean
   } | null>(null)
   const [resetRateLimited, setResetRateLimited] = useState(false)
-  const [showComposeConfirm, setShowComposeConfirm] = useState(false)
-  const [composing, setComposing] = useState(false)
-  const [composeError, setComposeError] = useState<{
-    kind:
-      | 'insufficientUnits'
-      | 'taskNotReady'
-      | 'noAccess'
-      | 'tooManyRequests'
-      | 'failedCompose'
-    is5xx?: boolean
-  } | null>(null)
+  const [keeping, setKeeping] = useState(false)
+  const keepSent = useRef(false)
+  // Moves on whenever the screen gets a newer state than a read on its way can
+  // bring, or starts an edit that no answer may change.
+  const epoch = useRef(0)
 
   useEffect(() => {
     if (!resetRateLimited) return
@@ -343,9 +366,9 @@ export function CriteriaEditorPage() {
 
   const load = useCallback(async () => {
     if (!documentId) return
+    epoch.current += 1
     setLoading(true)
     setError(null)
-    setComposeError(null)
     setShowScopeWarnings(false)
 
     try {
@@ -398,24 +421,34 @@ export function CriteriaEditorPage() {
     void load()
   }, [load])
 
-  const pollCriteria = useCallback(async () => {
-    if (!documentId) return
+  /** Read the state without the spinner; null when it was not put on screen. */
+  const readAgain = useCallback(async () => {
+    if (!documentId) return null
+    const asked = epoch.current
     try {
-      const updated = await criteriaApi.read(documentId)
-      setCriteria(updated)
+      const view = await criteriaApi.read(documentId)
+      if (asked !== epoch.current) return null
+      setCriteria(view)
+      return view
     } catch {
-      // Keep polling on transient read failure; manual refresh remains available.
+      // The screen keeps what it has; manual refresh remains available.
+      return null
     }
   }, [documentId])
 
-  // Periodic polling every 10s while criteria composing
+  // Read every 10 s while a list is being composed, but never under an edit.
+  const polling = !isEditing && criteria !== null && isComposing(criteria)
   useEffect(() => {
-    if (criteria?.status !== 'composing' || !documentId) return
-    const timer = setInterval(() => {
-      void pollCriteria()
-    }, 10000)
+    if (!polling) return
+    const timer = setInterval(() => void readAgain(), 10000)
     return () => clearInterval(timer)
-  }, [criteria?.status, documentId, pollCriteria])
+  }, [polling, readAgain])
+
+  /** Put a newer state on the screen: reads on their way are out of date. */
+  const show = useCallback((view: CriteriaView) => {
+    epoch.current += 1
+    setCriteria(view)
+  }, [])
 
   const refreshConcepts = useCallback(async () => {
     if (!documentId) return
@@ -429,18 +462,23 @@ export function CriteriaEditorPage() {
     }
   }, [documentId])
 
-  const handleSaved = useCallback((updatedView: CriteriaView) => {
-    setCriteria(updatedView)
-    setIsEditing(false)
-    setShowScopeWarnings(true)
-    setResetError(null)
-    const waiting = updatedView.waiting_submissions ?? 0
-    if (waiting > 0) {
-      setSuccessBanner({ kind: 'savedWaiting', works: waiting })
-    } else {
-      setSuccessBanner({ kind: 'saved' })
-    }
+  const saidSaved = useCallback((view: CriteriaView) => {
+    const waiting = view.waiting_submissions ?? 0
+    setSuccessBanner(
+      waiting > 0 ? { kind: 'savedWaiting', works: waiting } : { kind: 'saved' },
+    )
   }, [])
+
+  const handleSaved = useCallback(
+    (updatedView: CriteriaView) => {
+      show(updatedView)
+      setIsEditing(false)
+      setShowScopeWarnings(true)
+      setResetError(null)
+      saidSaved(updatedView)
+    },
+    [show, saidSaved],
+  )
 
   const handleReset = useCallback(async () => {
     if (!documentId || resetting || resetRateLimited) return
@@ -450,7 +488,7 @@ export function CriteriaEditorPage() {
     try {
       const updatedView = await criteriaApi.reset(documentId)
       setShowResetConfirm(false)
-      setCriteria(updatedView)
+      show(updatedView)
       setIsEditing(false)
       setShowScopeWarnings(false)
       const waiting = updatedView.waiting_submissions ?? 0
@@ -485,51 +523,75 @@ export function CriteriaEditorPage() {
     } finally {
       setResetting(false)
     }
-  }, [documentId, resetting, resetRateLimited])
+  }, [documentId, resetting, resetRateLimited, show])
 
-  const handleCompose = useCallback(async () => {
-    if (!documentId || composing) return
-    setComposing(true)
-    setComposeError(null)
-
-    try {
-      const updatedView = await criteriaApi.compose(documentId)
-      setShowComposeConfirm(false)
-      setCriteria(updatedView)
-      setShowScopeWarnings(false)
-    } catch (err) {
-      setShowComposeConfirm(false)
-      if (err instanceof ApiError) {
-        if (err.status === 402) {
-          setComposeError({ kind: 'insufficientUnits' })
-        } else if (err.status === 404) {
+  const compose = useComposeWindow<Composing>({
+    send: async ({ again }, shownPriceUnits) => {
+      try {
+        show(
+          await criteriaApi.compose(documentId!, { again, shownPriceUnits }),
+        )
+        setShowScopeWarnings(false)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
           setError({ kind: 'notFound' })
-        } else if (err.status === 403) {
-          setComposeError({ kind: 'noAccess' })
-        } else if (err.status === 429) {
-          setComposeError({ kind: 'tooManyRequests' })
-        } else if (err.status === 422) {
-          const refusal = criteriaRefusal(err.body)
-          if (refusal?.kind === 'coded' && refusal.code === 'NOT_A_TEXT_TASK') {
-            setError({ kind: 'notATextTask' })
-          } else if (refusal?.kind === 'coded' && refusal.code === 'TASK_NOT_READY') {
-            setComposeError({ kind: 'taskNotReady' })
-          } else {
-            setComposeError({ kind: 'failedCompose' })
-          }
-        } else if (err.status >= 500) {
-          setComposeError({ kind: 'failedCompose', is5xx: true })
+        } else if (
+          err instanceof ApiError &&
+          err.status === 422 &&
+          isCoded(err, 'NOT_A_TEXT_TASK')
+        ) {
+          setError({ kind: 'notATextTask' })
         } else {
-          // Covers 409 GENERATION_IN_PROGRESS and any other unexpected 4xx refusal.
-          setComposeError({ kind: 'failedCompose' })
+          throw err
         }
+      }
+      return null
+    },
+    reread: async () => {
+      const view = await readAgain()
+      return (
+        view && {
+          price: criteriaState(view).compose
+            ? composePriceOf(view.charging_enabled, view.compose_price_units)
+            : null,
+          composing: isComposing(view),
+        }
+      )
+    },
+  })
+
+  const handleKeep = async () => {
+    if (!documentId || keepSent.current) return
+    keepSent.current = true
+    setKeeping(true)
+    compose.setProblem(null)
+    try {
+      const view = await criteriaApi.keep(documentId)
+      show(view)
+      saidSaved(view)
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 422 &&
+        isCoded(err, 'NOTHING_TO_KEEP')
+      ) {
+        await readAgain()
+      } else if (err instanceof ApiError && err.status === 404) {
+        setError({ kind: 'notFound' })
       } else {
-        setComposeError({ kind: 'failedCompose' })
+        compose.setProblem(composeProblemOf(err))
       }
     } finally {
-      setComposing(false)
+      keepSent.current = false
+      setKeeping(false)
     }
-  }, [documentId, composing])
+  }
+
+  /** Read again by hand: the last refusal goes away with the old state. */
+  const refresh = () => {
+    compose.setProblem(null)
+    void load()
+  }
 
   const backPath = doc?.course_root_id
     ? `/course/${doc.course_root_id}${doc.course_node_id ? `?selected=${doc.course_node_id}` : ''}`
@@ -537,6 +599,72 @@ export function CriteriaEditorPage() {
 
   const docTitle = doc ? documentLabel(doc) : ''
   const isTest = doc?.task_type === 'test'
+  const letterContext = {
+    course: tree?.title ?? null,
+    material: docTitle || null,
+  }
+
+  // What both views of a task show above the rest: the result of the last
+  // action and the state of the criteria with the next step.
+  const stateParts = criteria && (
+    <>
+      {/* Success banner after save / reset (spec 3.К8, 3.К9) */}
+      {successBanner && (
+        <div className="card p-4 border border-forest bg-forest-pale/40 text-ink flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={18} className="text-forest shrink-0" />
+            <p className="text-sm font-medium">
+              {successBanner.kind === 'saved' &&
+                t('panel.criteria.saved')}
+              {successBanner.kind === 'resetDone' &&
+                t('panel.criteria.resetDone')}
+              {successBanner.kind === 'savedWaiting' &&
+                t('panel.criteria.savedWaiting', {
+                  works: successBanner.works ?? 0,
+                })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessBanner(null)}
+            aria-label={t('panel.criteria.closeMessage')}
+            title={t('panel.criteria.closeMessage')}
+            className="text-ink-muted hover:text-ink p-1 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-navy/30 shrink-0"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
+
+      {compose.problem && (
+        <ComposeProblemNotice
+          problem={compose.problem}
+          context={letterContext}
+          onClose={() => compose.setProblem(null)}
+          onRefresh={refresh}
+        />
+      )}
+
+      <CriteriaStatusCard
+        criteria={criteria}
+        busy={keeping || compose.busy}
+        backTo={backPath}
+        context={letterContext}
+        onCompose={(kind) => {
+          setSuccessBanner(null)
+          compose.open(
+            { kind, again: criteria.status === 'ready' },
+            composePriceOf(
+              criteria.charging_enabled,
+              criteria.compose_price_units,
+            ),
+          )
+        }}
+        onKeep={() => void handleKeep()}
+        onRefresh={refresh}
+      />
+    </>
+  )
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -640,102 +768,10 @@ export function CriteriaEditorPage() {
           </div>
         ) : criteria?.status !== 'ready' && criteria ? (
           <div className="space-y-6">
-            {composeError && composeError.kind !== 'insufficientUnits' && (
-              <div className="card p-4 border border-coral bg-coral-pale/40 text-ink space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <AlertCircle size={20} className="text-coral shrink-0 mt-0.5" />
-                    <div className="space-y-2 min-w-0 flex-1">
-                      {composeError.kind === 'taskNotReady' && (
-                        <p className="text-sm">
-                          {t('panel.criteria.refusal.taskNotReady')}
-                        </p>
-                      )}
-                      {composeError.kind === 'noAccess' && (
-                        <p className="text-sm">
-                          {t('panel.criteria.refusal.noAccess')}
-                        </p>
-                      )}
-                      {composeError.kind === 'tooManyRequests' && (
-                        <p className="text-sm">
-                          {t('panel.criteria.refusal.tooManyRequests')}
-                        </p>
-                      )}
-                      {composeError.kind === 'failedCompose' && (
-                        <p className="text-sm">
-                          {t('panel.billing.actionFailed')}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {composeError.kind === 'taskNotReady' && (
-                          <button
-                            type="button"
-                            onClick={() => void load()}
-                            className="btn-secondary text-xs px-3 py-1.5"
-                          >
-                            {t('panel.criteria.refresh')}
-                          </button>
-                        )}
-                        {composeError.kind === 'failedCompose' &&
-                          composeError.is5xx && (
-                            <ContactAdmin
-                              fallback="after-click"
-                              context={{
-                                course: tree?.title ?? null,
-                                material: docTitle || null,
-                              }}
-                            />
-                          )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setComposeError(null)}
-                    aria-label={t('panel.criteria.closeMessage')}
-                    title={t('panel.criteria.closeMessage')}
-                    className="text-ink-muted hover:text-ink p-1 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-navy/30 shrink-0"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-              </div>
+            {stateParts}
+            {criteria.contradictions && criteria.contradictions.length > 0 && (
+              <ContradictionsBlock contradictions={criteria.contradictions} />
             )}
-
-            <CriteriaStatusCard
-              status={criteria.status}
-              reasonCode={criteria.reason_code}
-              waitingSubmissions={criteria.waiting_submissions}
-              contradictions={criteria.contradictions}
-              courseRootId={doc?.course_root_id}
-              courseNodeId={doc?.course_node_id}
-              courseTitle={tree?.title}
-              taskTitle={docTitle}
-              onRefresh={() => void load()}
-              onCompose={() => {
-                setComposeError(null)
-                setShowComposeConfirm(true)
-              }}
-              composeBusy={composing}
-              insufficientUnits={composeError?.kind === 'insufficientUnits'}
-            />
-
-            <ConfirmDialog
-              open={showComposeConfirm}
-              title={t('panel.criteria.compose.title')}
-              cancelLabel={t('panel.criteria.cancel')}
-              confirmLabel={t('panel.criteria.compose.confirm')}
-              confirmClass="btn-primary"
-              busy={composing}
-              onCancel={() => {
-                if (!composing) setShowComposeConfirm(false)
-              }}
-              onConfirm={() => void handleCompose()}
-            >
-              <p>{t('panel.criteria.compose.text')}</p>
-            </ConfirmDialog>
           </div>
         ) : criteria?.in_force ? (
           isEditing ? (
@@ -745,7 +781,10 @@ export function CriteriaEditorPage() {
               documentId={documentId!}
               courseTitle={tree?.title ?? null}
               onSaved={handleSaved}
-              onCancel={() => setIsEditing(false)}
+              onCancel={() => {
+                setIsEditing(false)
+                void readAgain()
+              }}
               onAwaitingFirstSubmission={() => {
                 setIsEditing(false)
                 void load()
@@ -834,33 +873,7 @@ export function CriteriaEditorPage() {
                 </div>
               )}
 
-              {/* Success banner after save / reset (spec 3.К8, 3.К9) */}
-              {successBanner && (
-                <div className="card p-4 border border-forest bg-forest-pale/40 text-ink flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={18} className="text-forest shrink-0" />
-                    <p className="text-sm font-medium">
-                      {successBanner.kind === 'saved' &&
-                        t('panel.criteria.saved')}
-                      {successBanner.kind === 'resetDone' &&
-                        t('panel.criteria.resetDone')}
-                      {successBanner.kind === 'savedWaiting' &&
-                        t('panel.criteria.savedWaiting', {
-                          works: successBanner.works ?? 0,
-                        })}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSuccessBanner(null)}
-                    aria-label={t('panel.criteria.closeMessage')}
-                    title={t('panel.criteria.closeMessage')}
-                    className="text-ink-muted hover:text-ink p-1 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-navy/30 shrink-0"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-              )}
+              {stateParts}
 
               {/* Layer label, count and Edit / Reset buttons above the list (spec 3.К3, 3.К4) */}
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -898,8 +911,11 @@ export function CriteriaEditorPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      // A read on its way must not change what is edited.
+                      epoch.current += 1
                       setSuccessBanner(null)
                       setResetError(null)
+                      compose.setProblem(null)
                       setShowScopeWarnings(false)
                       setIsEditing(true)
                     }}
@@ -981,6 +997,39 @@ export function CriteriaEditorPage() {
             </div>
           )
         ) : null}
+
+        {/* Outside the two views, so a state that changes keeps the window. */}
+        {compose.opened && criteria && (
+          <ComposeDialog
+            opened={compose.opened}
+            action={
+              compose.opened.action.kind === 'again'
+                ? t('panel.criteria.compose.again')
+                : t('panel.criteria.compose.button')
+            }
+            busy={compose.busy}
+            onCancel={compose.close}
+            onConfirm={() => void compose.confirm()}
+          >
+            <p>
+              {compose.opened.price.kind === 'priced' &&
+                `${t('panel.criteria.compose.cost', {
+                  n: formatNumber(language, compose.opened.price.units),
+                })} `}
+              {t('panel.criteria.compose.reviewAfter')}
+            </p>
+            {criteria.in_force && (criteria.reviewed_submissions ?? 0) > 0 && (
+              <p>
+                {t('panel.criteria.compose.reviewed', {
+                  n: formatNumber(language, criteria.reviewed_submissions ?? 0),
+                })}
+              </p>
+            )}
+            {criteria.in_force?.layer === 'author' && (
+              <p>{t('panel.criteria.compose.authorEdit')}</p>
+            )}
+          </ComposeDialog>
+        )}
       </main>
     </div>
   )
