@@ -483,17 +483,25 @@ describe('the price read again by itself', () => {
     ['the tab in view again', comeBack],
   ])('not had: asked for again with %s, until it is had', async (_, next) => {
     const { listed } = await openWithList()
+    const clock = vi.spyOn(Date, 'now')
+    const started = Date.now()
+    clock.mockImplementation(() => started)
     estimateTask.mockRejectedValue(refusal(503, 'x'))
     await listed('earlier')
     await next(listed)
     expect(estimateTask).toHaveBeenCalledTimes(2)
     expect(screen.getByText(CARD('115 юнітів'))).toBeVisible()
     estimateTask.mockResolvedValue(answered(122))
+    // The file goes with every request: not at once after two in a row.
+    await next(listed)
+    expect(estimateTask).toHaveBeenCalledTimes(2)
+    clock.mockImplementation(() => started + 20_000)
     await next(listed)
     expect(estimateTask).toHaveBeenCalledTimes(3)
     expect(screen.getByText(CARD('122 юніти', LEFT))).toBeVisible()
     await next(listed)
     expect(estimateTask).toHaveBeenCalledTimes(3)
+    clock.mockRestore()
   })
 
   it.each([401, 404])('the server will not say it, %i: not asked for again', async (status) => {

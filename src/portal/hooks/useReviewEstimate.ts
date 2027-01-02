@@ -23,6 +23,14 @@ function payable(e: PortalReviewEstimate): number | null {
   return e.charging_enabled && e.paid_by === 'self' ? e.price_units : null
 }
 
+/**
+ * A price not had is asked for again at the next occasion; not had again, no sooner
+ * than this long after, in milliseconds, and each time twice as long, up to ``MOST``.
+ * The files, which may be large, go with every request.
+ */
+const PAUSE = 20_000
+const MOST = 5 * 60_000
+
 interface EstimateState {
   outcome: EstimateOutcome
   // The last estimate answered, whatever file it was for: who pays and
@@ -43,8 +51,9 @@ interface EstimateState {
  * estimate. ``refresh`` asks when the units have changed by themselves, a review having
  * settled its own, and quietly: what is on screen stands until there is an answer,
  * and if there is none. An old price is safe to send, for the server takes no more
- * than it. ``retry`` refreshes what could not be had, if asking again may help; so
- * do the tab coming back into view and the server being back.
+ * than it. ``retry`` refreshes what could not be had, if asking again may help and it
+ * is time to (``PAUSE``); so does the tab coming back into view, and the server being
+ * back does at once.
  *
  * ``shown`` is the price the student is told, for the submission to name; null when
  * there is none on screen that they would pay. ``repriced`` takes the server's 409,
@@ -63,8 +72,10 @@ export function useReviewEstimate(
   })
   // The number of the latest request; an answer to any other is stale.
   const latest = useRef(0)
-  // That request failed, and asking again may help.
-  const owed = useRef(false)
+  // That request failed, and asking again may help: from this time on; null — it did not.
+  const owed = useRef<number | null>(null)
+  // How many times in a row it was so.
+  const failures = useRef(0)
   // What the price on screen is of, or is to be.
   const about = useRef({ file, responseLanguage })
   const language = useLanguage()
@@ -77,17 +88,21 @@ export function useReviewEstimate(
       quiet = false,
     ) => {
       const asked = ++latest.current
-      owed.current = false
+      owed.current = null
       if (!quiet) setState((s) => ({ ...s, outcome: { status: 'pending' } }))
       if (sent === undefined) return
       portalApi.estimateTask(taskId, sent, sentLanguage, quiet).then(
         (estimate) => {
           if (asked !== latest.current) return
+          failures.current = 0
           setState({ outcome: { status: 'ready', estimate, afterWait }, last: estimate })
         },
         (err: unknown) => {
           if (asked !== latest.current) return
-          owed.current = failureOf(err, true) === 'awaited'
+          if (failureOf(err, true) === 'awaited') {
+            const before = failures.current++
+            owed.current = Date.now() + (before && Math.min(PAUSE * 2 ** (before - 1), MOST))
+          }
           const outcome = outcomeOf(language, err)
           setState((s) => {
             const stands = quiet && s.outcome.status !== 'pending' && outcome.status !== 'refused'
@@ -102,6 +117,7 @@ export function useReviewEstimate(
   useEffect(() => {
     const requests = latest
     about.current = { file, responseLanguage }
+    failures.current = 0
     ask(file, responseLanguage, false)
     return () => {
       requests.current++ // the form closed, or the file or language changed: drop the answer
@@ -118,10 +134,12 @@ export function useReviewEstimate(
     [ask, file, responseLanguage],
   )
   const retry = useCallback(() => {
-    if (owed.current) refresh()
+    if (owed.current !== null && Date.now() >= owed.current) refresh()
   }, [refresh])
   useOnVisible(retry)
-  useOnRecovery(retry)
+  useOnRecovery(() => {
+    if (owed.current !== null) refresh()
+  })
 
   const refused = useCallback((shortfall: PortalUnitsShortfall) => {
     latest.current++ // the server has answered: no estimate in flight is newer

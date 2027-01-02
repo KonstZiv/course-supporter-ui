@@ -595,6 +595,82 @@ describe('while a work is under review the list is read again', () => {
     await slow.give(body([attempt('b', 'in_progress')]))
     expect(row('b')).toHaveTextContent('88/100')
   })
+
+  it('the price of a file that cannot be had: the file is not sent for it with every list', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    const price = /^POST .*estimate$/
+    instead = (request) => (price.test(request) ? { status: 503, body: null } : undefined)
+    choose()
+    await pass()
+    const before = times(price)
+    const lists = async (n: number) => {
+      for (let i = 0; i < n; i++) await pass(10 * SECOND)
+    }
+    await lists(1)
+    expect(times(price)).toBe(before + 1)
+    await lists(30)
+    expect(times(LIST)).toBeGreaterThan(30)
+    expect(times(price)).toBeGreaterThan(before + 3)
+    expect(times(price)).toBeLessThan(before + 8)
+    instead = () => undefined
+    await lists(36)
+    const had = times(price)
+    await lists(60)
+    expect(times(price)).toBe(had)
+  })
+})
+
+describe('the price not had for long', () => {
+  const price = /^POST .*estimate$/
+  const noPrice: typeof instead = (request) =>
+    price.test(request) ? { status: 503, body: null } : undefined
+  const lists = async (n: number) => {
+    for (let i = 0; i < n; i++) await pass(10 * SECOND)
+  }
+
+  it('had at last, and then not: asked for again with the next list', async () => {
+    attempts = [attempt('c', 'in_progress'), attempt('b', 'in_progress')]
+    await open()
+    instead = noPrice
+    choose()
+    await lists(12)
+    instead = () => undefined
+    await lists(6)
+    instead = noPrice
+    attempts = [attempt('c', 'in_progress'), attempt('b', 'reviewed')]
+    const before = times(price)
+    await lists(4)
+    expect(times(price)).toBeGreaterThanOrEqual(before + 2)
+    expect(times(price)).toBeLessThan(before + 4)
+  })
+
+  it('another file: asked for again with the next list', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    instead = noPrice
+    choose()
+    await lists(20)
+    choose('another.py')
+    await pass()
+    const before = times(price)
+    await lists(1)
+    expect(times(price)).toBe(before + 1)
+  })
+
+  it('the server is back: it is asked for at once', async () => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    instead = noPrice
+    choose()
+    await lists(20)
+    const before = times(price)
+    instead = () => undefined
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await act(async () => useServiceStatus.getState().recover())
+    await pass(2 * SECOND)
+    expect(times(price)).toBe(before + 1)
+  })
 })
 
 describe('the result comes', () => {
