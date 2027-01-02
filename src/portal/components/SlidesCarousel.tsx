@@ -40,11 +40,14 @@ export function SlidesCarousel({
   slides,
   first = 0,
   onSlide,
+  onBroken,
   full = false,
 }: {
   slides: string[]
   first?: number
   onSlide?: (index: number) => void
+  /** A slide has not come. */
+  onBroken?: () => void
   full?: boolean
 }) {
   const [index, setIndex] = useState(slides[first] === undefined ? 0 : first)
@@ -117,6 +120,7 @@ export function SlidesCarousel({
         src={current}
         alt={t('portal.slides.alt', { n: String(index + 1) })}
         onLoad={loadNext}
+        onError={onBroken}
         className={
           full
             ? 'min-h-0 w-full flex-1 object-contain'

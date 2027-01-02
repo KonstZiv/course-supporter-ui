@@ -5,11 +5,14 @@ export function MediaFile({
   kind,
   src,
   materialId,
+  onBroken,
   className,
 }: {
   kind: 'video' | 'audio'
   src: string
   materialId: string
+  /** It has not come, or has broken off in the middle. */
+  onBroken?: () => void
   className: string
 }) {
   const watched = useWatched(materialId)
@@ -19,6 +22,7 @@ export function MediaFile({
       controls
       src={src}
       className={className}
+      onError={onBroken}
       onLoadedMetadata={({ currentTarget: player }) => {
         const from = watched.from(player.duration)
         if (from !== null) player.currentTime = from

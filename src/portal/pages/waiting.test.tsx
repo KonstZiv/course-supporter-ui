@@ -931,9 +931,9 @@ describe('the words while the work is checked', () => {
 describe('the server was away, and is back', () => {
   const banner = () => screen.queryByTestId('service-status-banner')
   /** The page looks for the server by itself every 15 seconds. */
-  const comeBack = async () => {
+  const comeBack = async (answers: typeof instead = () => undefined) => {
     expect(banner()).not.toBeNull()
-    instead = () => undefined
+    instead = answers
     await pass(16 * SECOND)
     await pass(2 * SECOND)
     for (let i = 0; i < 5; i++) await pass()
@@ -1092,6 +1092,50 @@ describe('the server was away, and is back', () => {
     await comeBack()
     expect(link).toBeInTheDocument()
     expect(times(/materials\/m1$/)).toBe(1)
+  })
+
+  it.each<[string, Partial<PortalMaterialItem>, object, () => Element]>([
+    [
+      'a slide',
+      { source_type: 'presentation' },
+      { kind: 'slides', url: null, slide_urls: ['https://files.example/1', 'https://files.example/2'] },
+      () => screen.getByRole('img', { name: 'Слайд 2' }),
+    ],
+    [
+      'a recording',
+      { source_type: 'video' },
+      { kind: 'file', url: 'https://files.example/a.mp4', slide_urls: null },
+      () => document.querySelector('video')!,
+    ],
+  ])('%s that did not come from the storage then is asked for anew, at the same place', async (_, kind, media, shown) => {
+    task = { kind: 'material', task_type: null, ...kind }
+    const stored: typeof instead = (request) => (/materials\/h1$/.test(request) ? body(media) : undefined)
+    instead = stored
+    await open('h1')
+    const next = screen.queryByRole('button', { name: 'Далі' })
+    if (next) fireEvent.click(next)
+    const before = shown()
+    fireEvent.error(before)
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await comeBack(stored)
+    expect(times(/materials\/h1$/)).toBe(2)
+    expect(before).not.toBeInTheDocument()
+    expect(shown()).toBeVisible()
+  })
+
+  it('what did come from the storage is left as it is', async () => {
+    task = { kind: 'material', task_type: null, source_type: 'presentation' }
+    const stored: typeof instead = (request) =>
+      /materials\/h1$/.test(request)
+        ? body({ kind: 'slides', url: null, slide_urls: ['https://files.example/1'] })
+        : undefined
+    instead = stored
+    await open('h1')
+    const slide = screen.getByRole('img', { name: 'Слайд 1' })
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await comeBack(stored)
+    expect(slide).toBeInTheDocument()
+    expect(times(/materials\/h1$/)).toBe(1)
   })
 
   const REVIEWED = () => {

@@ -134,6 +134,7 @@ export function PortalMaterialView({
   item,
   slide,
   onSlide,
+  onBroken,
   lesson,
   full,
 }: {
@@ -141,6 +142,8 @@ export function PortalMaterialView({
   item: PortalMaterialItem
   slide?: number
   onSlide?: (slide: number) => void
+  /** A slide or a recording has not come from the storage. */
+  onBroken?: () => void
   /** The name of the lesson, over a material on the whole screen. */
   lesson?: string
   /** None — the material does not open over the whole screen: a task's own. */
@@ -170,7 +173,13 @@ export function PortalMaterialView({
     }
     return framed(
       'screen',
-      <SlidesCarousel slides={slides} first={slide} onSlide={onSlide} full={wide} />,
+      <SlidesCarousel
+        slides={slides}
+        first={slide}
+        onSlide={onSlide}
+        onBroken={onBroken}
+        full={wide}
+      />,
     )
   }
 
@@ -231,6 +240,7 @@ export function PortalMaterialView({
               kind="video"
               src={url}
               materialId={item.id}
+              onBroken={onBroken}
               className={clsx(
                 'w-full bg-ink',
                 wide
@@ -247,7 +257,13 @@ export function PortalMaterialView({
     if (item.source_type === 'audio') {
       return (
         <div>
-          <MediaFile kind="audio" src={url} materialId={item.id} className="w-full" />
+          <MediaFile
+            kind="audio"
+            src={url}
+            materialId={item.id}
+            onBroken={onBroken}
+            className="w-full"
+          />
           <OpenLink url={url} />
         </div>
       )

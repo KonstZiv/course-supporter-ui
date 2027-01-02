@@ -140,12 +140,16 @@ export function LessonStep({
     if (opened.current) titleRef.current?.focus({ preventScroll: true })
   }, [])
 
-  const tries = useRetry(error !== null)
+  // What the answer names — a slide, a recording — comes after it from the storage, and
+  // may not. The material is then read anew like one not read: its links are new too.
+  const [broken, setBroken] = useState(false)
+  const tries = useRetry(error !== null || broken)
   useEffect(() => {
     if (!hasContent) return
     let active = true
     setMedia(null)
     setError(null)
+    setBroken(false)
     portalApi
       .material(item.id)
       .then((m) => {
@@ -245,6 +249,7 @@ export function LessonStep({
           item={item}
           slide={slide}
           onSlide={onSlide}
+          onBroken={() => setBroken(true)}
           lesson={lesson}
           full={widens}
         />
