@@ -130,7 +130,7 @@ export function TaskWork({
   /** What was open when the student was here last, if they have come back. */
   view?: TaskView
   onView?: (view: TaskView) => void
-  /** Whether the task takes works is not as the course on screen has it. */
+  /** Whether the task takes works may not be as the course on screen has it. */
   onClosed?: () => void
   /** The attempts have come; the function is to be the same one all along. */
   onListed: (attempts: PortalSubmissionListItem[]) => void

@@ -93,7 +93,7 @@ export function LessonStep({
   onOpened?: () => void
   // The attempts have an outcome the course on screen does not (``newsOf``).
   onNews?: (news: string[]) => void
-  // Whether the task takes works is not as the course on screen has it.
+  // Whether the task takes works may not be as the course on screen has it.
   onClosed?: () => void
   onSubmitted: () => void
 }) {

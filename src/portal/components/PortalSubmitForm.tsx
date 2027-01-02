@@ -67,9 +67,10 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error' | '
 //
 // A task whose author has not had its criteria composed takes no works yet: the
 // words say so in place of the form. Told of it with work begun, the form stays with
-// the words beside it and may be sent again: the server judges, and takes nothing
-// for a refusal. The comment is kept either way. There is no price meanwhile, on
-// screen or with the work, and one word about sending: the latest.
+// the words beside it. There is no price meanwhile, so no work is sent either, for the
+// server may take it by now: a press asks whether it does, and if so the price comes,
+// and the next press sends. The comment is kept either way. Of sending one word is
+// said: the latest.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -102,8 +103,8 @@ export function PortalSubmitForm({
   // "submit again". Not given for a test answered with a file, whose form keeps
   // the words it had.
   attempted?: boolean
-  // The task takes no works yet, by the course on screen; ``onClosed`` — the server
-  // has it otherwise, either way, and the course is to be read again.
+  // The task takes no works yet, by the course on screen; ``onClosed`` — that may be
+  // otherwise by now, and the course is to be read again.
   closed?: boolean
   onClosed?: () => void
   onSubmitted: (submissionId: string) => void
@@ -178,8 +179,8 @@ export function PortalSubmitForm({
     // Decided as the doors close, and not again while the student writes.
     const nothingBegun = state === 'idle' && files.length === 0 && note === ''
     setDoors({ closed, noWorks, inPlace: closed && nothingBegun })
-    // Why a work was refused before they closed is out of date. Why one sent since was
-    // is not: the server may take works by now, and the page not know it.
+    // Why a work was refused before they closed is out of date. Why one on its way at
+    // the time was is not.
     if (state === (noWorks ? 'error' : 'closed')) say('idle')
   }
   // Files that cannot be sent have no price, nor has a task that takes none.
@@ -285,6 +286,12 @@ export function PortalSubmitForm({
     if (files.length === 0 || unfit || state === 'submitting') return
     if (noteTooLong) return // the button is off too; this holds an Enter submit
     if (costGated || cost.kind === 'panel') return // no button; this holds an Enter submit
+    if (noWorks) {
+      say('closed')
+      if (closed) tellClosed.current?.()
+      else askPrice()
+      return
+    }
     // Client size preflight (corrective 2); the server re-checks (422). The
     // cap and the number in the sentence both come from the policy for this
     // assignment kind — a project is allowed ten times what a single file is,
@@ -337,8 +344,6 @@ export function PortalSubmitForm({
         return
       }
       if (err instanceof PortalApiError && err.status === 401) return // centralised
-      // Another reason than the doors: the course on screen may be wrong about them.
-      if (closed && !criteriaNotReady(err)) tellClosed.current?.()
       // The server's safeguard: the units are short after all. The same panel,
       // with the server's numbers; the file stays, and nothing is sent again
       // until the student presses the button.
