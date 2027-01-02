@@ -24,9 +24,12 @@ export type EstimateOutcome =
   // 422: the doors refuse the file; the sentence is the submission's own, with
   // the files it is about.
   | { status: 'refused'; message: string; files: PortalNotOpened[] }
+  // 409: the task takes no works yet, so there is no price to say.
+  | { status: 'closed' }
   // The network, a 5xx, a 404.
   | { status: 'failed' }
-  // 401: the client is already taking the student to sign in.
+  // 401: the client is already taking the student to sign in, or, the request being
+  // quiet, the list of attempts is about to tell them to.
   | { status: 'silent' }
 
 /** What the form shows above its button, and what becomes of the button. */
@@ -107,6 +110,7 @@ export function costView(
       }
     case 'refused':
       return { kind: 'refusal', text: outcome.message, files: outcome.files }
+    case 'closed':
     case 'silent':
       return NOTHING
     case 'ready':

@@ -21,7 +21,9 @@ import {
 } from '../openCourses'
 import { InvalidPortalLink } from '../components/InvalidPortalLink'
 import { JoinConsent } from '../components/JoinConsent'
-import { FormError, FormSuccess, Loading, PublicShell } from '../components/PublicShell'
+import { Loading } from '../components/Loading'
+import { FormError, FormSuccess, PublicShell } from '../components/PublicShell'
+import { useRetry } from '../hooks/useOnRecovery'
 import { NewTabLink } from '../../components/billing/NewTabLink'
 import { siteUrl, SITE_TEXT_LINK_CLASS } from '../../components/site/siteLinks'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
@@ -63,6 +65,7 @@ function JoinPage({ tenantId, courseKey }: { tenantId: string; courseKey: string
   const sessionTenant = usePortalSession((s) => s.tenantId)
   const [state, setState] = useState<CardState>({ kind: 'loading' })
 
+  const tries = useRetry(state.kind === 'failed')
   useEffect(() => {
     let live = true
     portalApi
@@ -74,7 +77,7 @@ function JoinPage({ tenantId, courseKey }: { tenantId: string; courseKey: string
     return () => {
       live = false
     }
-  }, [tenantId, courseKey])
+  }, [tenantId, courseKey, tries])
 
   const markInvalid = () => setState({ kind: 'invalid' })
 

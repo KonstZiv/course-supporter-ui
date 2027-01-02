@@ -12,18 +12,15 @@ import { useServiceStatus } from '../../serviceStatus/store'
 export function PortalLayout() {
   const status = useServiceStatus((s) => s.status)
   const hasSucceeded = useServiceStatus((s) => s.hasSucceeded)
-  const recoveryCount = useServiceStatus((s) => s.recoveryCount)
   const blockInitialLoad = status !== 'ok' && !hasSucceeded
 
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
       {!blockInitialLoad && <ServiceStatusBanner />}
       <div className="flex-1 flex flex-col">
-        {blockInitialLoad ? (
-          <ServiceStatusBanner fullPage />
-        ) : (
-          <Outlet key={recoveryCount} />
-        )}
+        {/* A server that was away leaves the page as it is, with all the student has
+            put into it: what it shows is read again by each part (``useOnRecovery``). */}
+        {blockInitialLoad ? <ServiceStatusBanner fullPage /> : <Outlet />}
       </div>
       <SiteFooter />
     </div>

@@ -3,7 +3,9 @@ import { Download, ExternalLink } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
 import type { FullScreen } from '../hooks/useFullScreen'
+import { READ_LIMIT } from '../api/portalClient'
 import { kindOf, purposeOf } from '../purpose'
+import { Loading } from './Loading'
 import { MarkdownContent } from './MarkdownContent'
 import { MaterialFrame } from './MaterialFrame'
 import { MediaFile } from './MediaFile'
@@ -68,7 +70,15 @@ export const extOf = (url: string): string =>
 // B2 rule) and renders it through the shared MarkdownContent (GFM + mermaid). A
 // guaranteed "Відкрити / Завантажити" affordance backs it (corrective 2). The
 // frame comes with the text: without one there is nothing to open wide.
-function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
+function MarkdownMaterial({
+  url,
+  framed,
+  onBroken,
+}: {
+  url: string
+  framed: Framed
+  onBroken?: (broken: boolean) => void
+}) {
   const t = useT()
   const [state, setState] = useState<
     | { status: 'loading' }
@@ -78,6 +88,8 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let left = false
+    const limit = window.setTimeout(() => controller.abort(), READ_LIMIT)
     setState({ status: 'loading' })
     fetch(url, { signal: controller.signal })
       .then((res) => {
@@ -85,19 +97,20 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
         return res.text()
       })
       .then((text) => setState({ status: 'ready', text }))
-      .catch((err) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
+      .catch(() => {
+        if (left) return
         setState({ status: 'error' })
+        onBroken?.(true)
       })
-    return () => controller.abort()
-  }, [url])
+      .finally(() => window.clearTimeout(limit))
+    return () => {
+      left = true
+      controller.abort()
+    }
+  }, [url, onBroken])
 
   if (state.status === 'loading') {
-    return (
-      <p data-absent className="text-ink-muted py-8 text-center">
-        {t('portal.material.notesLoading')}
-      </p>
-    )
+    return <Loading className="py-8" words="portal.material.notesLoading" />
   }
   if (state.status === 'error') {
     return (
@@ -129,6 +142,7 @@ export function PortalMaterialView({
   item,
   slide,
   onSlide,
+  onBroken,
   lesson,
   full,
 }: {
@@ -136,6 +150,8 @@ export function PortalMaterialView({
   item: PortalMaterialItem
   slide?: number
   onSlide?: (slide: number) => void
+  /** True — a slide, a recording or a text has not come from the storage; false — a slide has after all. */
+  onBroken?: (broken: boolean) => void
   /** The name of the lesson, over a material on the whole screen. */
   lesson?: string
   /** None — the material does not open over the whole screen: a task's own. */
@@ -150,6 +166,7 @@ export function PortalMaterialView({
       lesson={lesson}
       purpose={purposeOf(item)}
       look={look}
+      tall={media.kind === 'external' && media.url?.includes('/shorts/')}
       className={className}
     >
       {shown}
@@ -164,7 +181,13 @@ export function PortalMaterialView({
     }
     return framed(
       'screen',
-      <SlidesCarousel slides={slides} first={slide} onSlide={onSlide} full={wide} />,
+      <SlidesCarousel
+        slides={slides}
+        first={slide}
+        onSlide={onSlide}
+        onBroken={onBroken}
+        full={wide}
+      />,
     )
   }
 
@@ -225,6 +248,7 @@ export function PortalMaterialView({
               kind="video"
               src={url}
               materialId={item.id}
+              onBroken={onBroken}
               className={clsx(
                 'w-full bg-ink',
                 wide
@@ -241,7 +265,13 @@ export function PortalMaterialView({
     if (item.source_type === 'audio') {
       return (
         <div>
-          <MediaFile kind="audio" src={url} materialId={item.id} className="w-full" />
+          <MediaFile
+            kind="audio"
+            src={url}
+            materialId={item.id}
+            onBroken={onBroken}
+            className="w-full"
+          />
           <OpenLink url={url} />
         </div>
       )
@@ -266,7 +296,7 @@ export function PortalMaterialView({
       )
     }
     if (ext === 'md' || ext === 'markdown') {
-      return <MarkdownMaterial url={url} framed={framed} />
+      return <MarkdownMaterial url={url} framed={framed} onBroken={onBroken} />
     }
     if (ext === 'txt' || ext === 'html' || ext === 'htm') {
       // Best-effort inline; sandboxed (no scripts, no same-origin).

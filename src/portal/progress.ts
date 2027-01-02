@@ -80,6 +80,9 @@ export function progressOf({ steps }: Lesson): Progress | null {
 // One that was not taken for review leaves the student where they were.
 const NOT_TAKEN: string[] = ['not_opened', 'not_an_attempt']
 
+/** Whether the review of an attempt is over: there is a result, or a refusal to give one. */
+export const isOver = (state: string): boolean => isReviewed(state) || NOT_TAKEN.includes(state)
+
 const isSubmitted = ({ overlay }: PortalMaterialItem) =>
   !!overlay?.presentation && (!!overlay.best || !NOT_TAKEN.includes(overlay.presentation.state))
 

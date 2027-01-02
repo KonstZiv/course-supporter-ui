@@ -14,7 +14,8 @@ import { LISTENING, playerAddress, readPlayer } from './youtube'
 //
 // Where the student is in the video the player says itself, by messages, once it
 // is asked to; no script of YouTube's comes onto the page for that. A player that
-// says nothing is no error: there is just no place to go on from next time.
+// says nothing is no error: there is just no place to go on from next time. Where
+// there is one, it is said before the video plays, with a way to begin anew.
 
 const FRAME = 'w-full h-full'
 const ON_PAGE = 'rounded-2xl border border-canvas-dark bg-white max-lg:rounded-none max-lg:border-x-0'
@@ -22,6 +23,13 @@ const ON_PAGE = 'rounded-2xl border border-canvas-dark bg-white max-lg:rounded-n
 /** The player is asked for its messages again until it answers, this often and so many times. */
 const ASK_EVERY = 500
 const ASK_TIMES = 20
+
+/** A second of a video as its player shows it: 4:12, 1:04:12. */
+function clock(seconds: number): string {
+  const [h, m, s] = [seconds / 3600, (seconds / 60) % 60, seconds % 60].map(Math.floor)
+  const two = (n?: number) => String(n).padStart(2, '0')
+  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
+}
 
 export function YoutubeClickToPlay({
   embedUrl,
@@ -70,6 +78,9 @@ export function YoutubeClickToPlay({
     }, ASK_EVERY)
   }
 
+  const play = () => setAddress(playerAddress(embedUrl, watched.from()))
+  const from = address === null ? watched.from() : null
+
   return (
     <div className={full ? 'h-full' : 'aspect-video max-lg:max-h-[inherit]'}>
       {address !== null ? (
@@ -88,18 +99,35 @@ export function YoutubeClickToPlay({
           className={clsx(
             FRAME,
             !full && ON_PAGE,
-            'flex flex-col items-center justify-center gap-3 p-4 text-center',
+            'flex flex-col items-center justify-center p-4 text-center',
+            // On the narrowest phone all of it only just fits.
+            from === null ? 'gap-3' : 'gap-1 sm:gap-3',
           )}
         >
           <button
             type="button"
             className={full ? 'btn bg-white text-navy' : 'btn-primary'}
             aria-label={t('portal.youtube.playLabel', { title })}
-            onClick={() => setAddress(playerAddress(embedUrl, watched.from()))}
+            onClick={play}
           >
             <Play size={16} />
             {t('portal.youtube.play')}
           </button>
+          {from !== null && (
+            <div className="flex flex-wrap items-center justify-center gap-x-3 text-sm">
+              <p>{t('portal.youtube.continues', { time: clock(from) })}</p>
+              <button
+                type="button"
+                className={clsx('min-h-11 font-bold underline', !full && 'text-navy')}
+                onClick={() => {
+                  watched.forget()
+                  play()
+                }}
+              >
+                {t('portal.youtube.fromStart')}
+              </button>
+            </div>
+          )}
           <p className={clsx('text-sm max-w-md', full ? 'text-white/80' : 'text-ink-light')}>
             {t('portal.youtube.notice')}
           </p>

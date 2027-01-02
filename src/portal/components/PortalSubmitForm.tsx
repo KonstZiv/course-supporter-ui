@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Loader2, Upload, CheckCircle2, Info, AlertCircle } from 'lucide-react'
 import { clsx } from 'clsx'
 import {
+  criteriaNotReady,
   portalApi,
   PortalApiError,
   priceChanged,
@@ -26,6 +27,7 @@ import { costView, type CostView } from '../reviewCost'
 import { priceGrew } from '../unitsTexts'
 import { UnreadableFiles, workOf } from '../work'
 import { useDraft } from '../hooks/useDraft'
+import { useRetry } from '../hooks/useOnRecovery'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useWork } from '../hooks/useWork'
@@ -34,7 +36,7 @@ import { RefusedFiles } from './RefusedFiles'
 import { WorkFiles } from './WorkFiles'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 
-type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
+type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error' | 'closed'
 
 // Submission form for a task node (Phase 6 / T4b, c3a). The act of submitting +
 // driving the overlay to pending; the read-path (own attempts, review detail,
@@ -62,6 +64,13 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
 // and the price is not asked again. The comment and the review language outlive a
 // reload (``useDraft``). A test answered with a file has none of this: its form is
 // the browser's own field, as it was.
+//
+// A task whose author has not had its criteria composed takes no works yet: the
+// words say so in place of the form. Told of it with work begun, the form stays with
+// the words beside it. There is no price meanwhile, so no work is sent either, for the
+// server may take it by now: a press asks whether it does, and if so the price comes,
+// and the next press sends. The comment is kept either way. Of sending one word is
+// said: the latest.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -69,6 +78,8 @@ export function PortalSubmitForm({
   base = null,
   settledIds,
   attempted,
+  closed = false,
+  onClosed,
   onSubmitted,
   onNotSent,
 }: {
@@ -84,7 +95,7 @@ export function PortalSubmitForm({
   // KD18 P5: the active base descriptor for a project task (null for a
   // non-project task or a base-less project). Drives the auto-echo + D5 gating.
   base?: PortalTaskBase | null
-  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // Ids of the attempts no longer under review: the "sent" notice lives until
   // the attempt it announces is one of them — see the effect below. Undefined —
   // the list has not come yet.
   settledIds?: string[]
@@ -92,6 +103,10 @@ export function PortalSubmitForm({
   // "submit again". Not given for a test answered with a file, whose form keeps
   // the words it had.
   attempted?: boolean
+  // The task takes no works yet, by the course on screen; ``onClosed`` — that may be
+  // otherwise by now, and the course is to be read again.
+  closed?: boolean
+  onClosed?: () => void
   onSubmitted: (submissionId: string) => void
   // The work was on its way and is not a new attempt: the form says why, and it
   // may be out of sight by then (``TaskWork`` hides it behind a tab).
@@ -142,24 +157,52 @@ export function PortalSubmitForm({
   // 2026-09-04 on a ukr course. The absence of a choice is no longer the way
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
-  const estimate = useReviewEstimate(taskId, work, responseLanguage)
-  const { refresh: askPrice, shown } = estimate
+  const estimate = useReviewEstimate(taskId, closed ? undefined : work, responseLanguage)
+  const { refresh: askPrice, retry: askPriceOwed, shown } = estimate
   // The price the server refused as out of date, and the work it was the price of.
   const [outdated, setOutdated] = useState<{
     price: number
     work: typeof work
     language: string | null
   } | null>(null)
-  // Files that cannot be sent have no price.
-  const cost: CostView = unfit
+  const say = (next: SubmitState, words = '', about: PortalNotOpened[] = []) => {
+    setState(next)
+    setMessage(words)
+    setRefused(about)
+    setOutdated(null)
+  }
+
+  // By the course on screen, or by the answer about the price.
+  const noWorks = closed || estimate.outcome.status === 'closed'
+  const [doors, setDoors] = useState({ closed, noWorks, inPlace: closed })
+  if (closed !== doors.closed || noWorks !== doors.noWorks) {
+    // Decided as the doors close, and not again while the student writes.
+    const nothingBegun = state === 'idle' && files.length === 0 && note === ''
+    setDoors({ closed, noWorks, inPlace: closed && nothingBegun })
+    // Why a work was refused before they closed is out of date. Why one on its way at
+    // the time was is not.
+    if (state === (noWorks ? 'error' : 'closed')) say('idle')
+  }
+  // Files that cannot be sent have no price, nor has a task that takes none.
+  const cost: CostView = unfit || closed
     ? { kind: 'nothing' }
     : costView(uiLanguage, estimate.outcome, estimate.last)
   useUnitsWait(cost.kind === 'panel' ? cost.threshold : null, estimate.askAgain)
   // The answer is on its way and charging is known to be on: no sending yet.
   const costGated = cost.kind === 'line' && cost.gated
 
+  const refusedAsClosed = state === 'closed' || estimate.outcome.status === 'closed'
+  const tellClosed = useRef(onClosed)
+  useEffect(() => {
+    tellClosed.current = onClosed
+  }, [onClosed])
+  useEffect(() => {
+    if (refusedAsClosed && !closed) tellClosed.current?.()
+  }, [refusedAsClosed, closed])
+
   // The list is a server-side constant, so one fetch per SPA session (the
   // singleton) covers every task the student opens.
+  const tries = useRetry(languages.length === 0 || policy === null)
   useEffect(() => {
     let active = true
     getPortalLanguages()
@@ -172,7 +215,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [])
+  }, [tries])
 
   // What the door accepts, for THIS assignment kind (step Д, DD-SP-V). Fails
   // soft exactly like the language list above: a policy that does not arrive
@@ -189,7 +232,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [taskType])
+  }, [taskType, tries])
 
   // D5 gating: a project task whose base EXISTS but is not READY blocks submit
   // (the base is not usable yet). base === null (no base attached) is a DISTINCT
@@ -204,13 +247,6 @@ export function PortalSubmitForm({
   const noteTooLong = noteChars > STUDENT_NOTE_MAX_CHARS
   const noteCounterId = useId()
 
-  const say = (next: SubmitState, words = '', about: PortalNotOpened[] = []) => {
-    setState(next)
-    setMessage(words)
-    setRefused(about)
-    setOutdated(null)
-  }
-
   const handleFiles = (next: File[]) => {
     setFiles(next)
     if (next.length > 0) setSentAwaitingFile(false)
@@ -218,7 +254,7 @@ export function PortalSubmitForm({
     setSentId(null)
   }
 
-  // The notice "Рішення надіслано — очікує перевірки" is true while the attempt
+  // The notice that the work is sent and its review awaited is true while the attempt
   // is under review, and on a phone it is all the student sees of it: the list
   // is below the screen. Once the list has news of the attempt, a word frozen at
   // the instant of sending would stand beside a finished review.
@@ -232,15 +268,17 @@ export function PortalSubmitForm({
   }, [sentId, settledIds, isTest])
 
   // While a work is under review the most it may cost is set aside; its result
-  // gives back what was not spent, and the units said here are out of date. (Of a
-  // test answered with a file the list says only that the attempt is there.)
+  // gives back what was not spent, and the units said here are out of date. Any other
+  // list is the time to ask for a price that could not be had. (A test answered with a
+  // file asks for its price again with the next file.)
   const settledBefore = useRef(settledIds)
   useEffect(() => {
     const before = settledBefore.current
     settledBefore.current = settledIds
-    if (isTest || !before) return
-    if (settledIds?.some((id) => !before.includes(id))) askPrice()
-  }, [settledIds, isTest, askPrice])
+    if (isTest || !settledIds) return
+    if (before && settledIds.some((id) => !before.includes(id))) askPrice()
+    else askPriceOwed()
+  }, [settledIds, isTest, askPrice, askPriceOwed])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -248,6 +286,12 @@ export function PortalSubmitForm({
     if (files.length === 0 || unfit || state === 'submitting') return
     if (noteTooLong) return // the button is off too; this holds an Enter submit
     if (costGated || cost.kind === 'panel') return // no button; this holds an Enter submit
+    if (noWorks) {
+      say('closed')
+      if (closed) tellClosed.current?.()
+      else askPrice()
+      return
+    }
     // Client size preflight (corrective 2); the server re-checks (422). The
     // cap and the number in the sentence both come from the policy for this
     // assignment kind — a project is allowed ten times what a single file is,
@@ -310,7 +354,8 @@ export function PortalSubmitForm({
         onNotSent?.()
         return
       }
-      say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
+      if (criteriaNotReady(err)) say('closed')
+      else say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
       const changed = priceChanged(err)
       if (changed !== null) {
         if (shown !== null) setOutdated({ price: shown, work, language: responseLanguage })
@@ -357,6 +402,10 @@ export function PortalSubmitForm({
   const Icon =
     state === 'success' ? CheckCircle2 : state === 'duplicate' ? Info : AlertCircle
 
+  // Any other word is newer, and stands alone: that the server has the work, or why not.
+  const takesNone = state === 'closed' || (noWorks && state === 'idle')
+  const notYet = 'rounded-xl bg-navy-pale p-4 text-ink'
+  if (doors.inPlace) return <p className={notYet}>{t('portal.work.notYet')}</p>
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <h3 className="font-display text-lg text-ink">
@@ -465,6 +514,12 @@ export function PortalSubmitForm({
         )}
       </div>
       <div aria-live="polite" className="empty:hidden">
+        {takesNone && (
+          // Brought into view as the answer to a press alone.
+          <p ref={state === 'closed' ? reveal : undefined} className={notYet}>
+            {t('portal.work.notYet')}
+          </p>
+        )}
         {words && (
           <div
             ref={isTest ? undefined : reveal}

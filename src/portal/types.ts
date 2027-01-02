@@ -196,6 +196,9 @@ export interface PortalMaterialItem {
   duration_sec?: number | null
   slide_count?: number | null
   question_count?: number | null
+  // False — a task that takes no works yet: its author has not had the criteria
+  // composed. A submission is then a 409 ``criteria_not_ready``.
+  accepts_submissions?: boolean
   // The data files of a task answered with a file; they are not steps. A data file
   // with no task before it is a step, ``source_type`` "data".
   files?: PortalMaterialFile[]

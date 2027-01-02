@@ -88,7 +88,7 @@ describe('PortalSubmissionsList', () => {
     )
     fireEvent.click(screen.getByText('85/100 · зараховано'))
     await waitFor(() => expect(screen.getByText('Чудово.')).toBeInTheDocument())
-    expect(mockedSubmission).toHaveBeenCalledWith('b')
+    expect(mockedSubmission).toHaveBeenCalledWith('b', false)
   })
 
   // A test is passed, a work is accepted; a test without a pass mark is only done.

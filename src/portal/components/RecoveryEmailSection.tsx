@@ -3,6 +3,7 @@ import { Mail, CheckCircle2, Clock, AlertCircle, Loader2 } from 'lucide-react'
 import { doorRefusal, portalApi, PortalApiError } from '../api/portalClient'
 import type { PortalMe } from '../types'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
+import { useRetry } from '../hooks/useOnRecovery'
 import { flowError } from '../recoveryTexts'
 import { isEmailShaped } from '../emailShape'
 import { RECOVERY_EMAIL_SAVED } from '../signInReturn'
@@ -53,7 +54,9 @@ export function RecoveryEmailSection() {
   const [resent, setResent] = useState(false)
   const [resendError, setResendError] = useState('')
 
+  const tries = useRetry(loadError)
   useEffect(() => {
+    setLoadError(false)
     portalApi
       .me()
       .then(setMe)
@@ -62,7 +65,7 @@ export function RecoveryEmailSection() {
         // a soft error on this section.
         if (!isSessionOver(err)) setLoadError(true)
       })
-  }, [])
+  }, [tries])
 
   const openForm = (prefill: string) => {
     setEmailInput(prefill)

@@ -74,6 +74,19 @@ import type {
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
 
+// A reading with no answer for this long, in milliseconds, has failed. Only a reading:
+// what the student sends is never given up, for sent again it would be paid for again.
+export const READ_LIMIT = 60_000
+const readLimit = () => AbortSignal.timeout?.(READ_LIMIT)
+
+// The server is away: it was not reached, or a reading was given up. Then the page
+// looks for it, and once it is back reads again what it could not (``useOnRecovery``).
+// By the limit and not by the error, which Safari calls "aborted", as any other.
+function reportNoAnswer(err: unknown, limit: AbortSignal | undefined): void {
+  if (limit?.aborted) useServiceStatus.getState().report('unreachable')
+  else reportNetworkError(err)
+}
+
 export class PortalApiError extends Error {
   constructor(
     public status: number,
@@ -103,6 +116,13 @@ function redirectToLogin(tenantId: string | null, notice?: SignInNotice): void {
   }
 }
 
+/** Ends a session known to be over and takes the student to sign in, and back here. */
+export function signInAgain(): void {
+  const { tenantId, clear } = usePortalSession.getState()
+  clear()
+  redirectToLogin(tenantId)
+}
+
 // Lines on one page of the student's statement, as on the author's.
 const STATEMENT_PAGE_SIZE = 50
 
@@ -130,6 +150,10 @@ export function doorRefusal(err: unknown): PortalDoorRefusal | null {
   if (typeof code !== 'string') return null
   return { code, details: typeof details === 'string' ? details : null }
 }
+
+/** Whether the task takes no works: its author has not had the criteria composed. */
+export const criteriaNotReady = (err: unknown): boolean =>
+  doorRefusal(err)?.code === 'criteria_not_ready'
 
 // The files a door's refusal is about: left closed, or with a name that is not
 // taken. Empty when it named none; what is not a file as it is known here is left
@@ -200,12 +224,13 @@ async function postPublicJson(path: string, body: unknown): Promise<void> {
 // No bearer, no 401 redirect — the caller renders every failure inline. A 204
 // answers ``undefined``. Reports the service state like the bearer calls do.
 async function publicJson<T>(path: string, body?: unknown): Promise<T> {
+  const limit = body === undefined ? readLimit() : undefined
   let res: Response
   try {
     res = await fetch(
       `${BASE_URL}${path}`,
       body === undefined
-        ? undefined
+        ? { signal: limit }
         : {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -213,7 +238,7 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
           },
     )
   } catch (err) {
-    reportNetworkError(err)
+    reportNoAnswer(err, limit)
     throw err
   }
   if (!res.ok) {
@@ -233,48 +258,63 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
+// ``quiet`` — the page asks by itself, again and again. That it had no answer is not
+// said. And a session that is over is not ended under the hands of a student who may be
+// writing: the page says so (``SessionOver``), and the next thing they ask for ends it.
 async function authFetch<T>(
   path: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
   signInNotice?: SignInNotice,
+  quiet = false,
 ): Promise<T> {
   const { token, tenantId } = usePortalSession.getState()
   if (!token) {
     redirectToLogin(tenantId)
     throw new PortalApiError(401, 'No portal session')
   }
+  const limit = init.method === undefined ? readLimit() : undefined
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, {
+      signal: limit,
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${token}` },
     })
   } catch (err) {
-    reportNetworkError(err)
+    if (!quiet) reportNoAnswer(err, limit)
     throw err
   }
   if (res.status === 401) {
-    usePortalSession.getState().clear()
-    redirectToLogin(tenantId, signInNotice)
+    if (!quiet) {
+      usePortalSession.getState().clear()
+      redirectToLogin(tenantId, signInNotice)
+    }
     throw new PortalApiError(401, 'Portal session expired')
   }
   if (!res.ok) {
     const apiError = await parseError(res)
-    reportHttpFailure(
-      res.status,
-      apiError.body,
-      res.headers?.get?.('Retry-After'),
-    )
+    if (!quiet) {
+      reportHttpFailure(
+        res.status,
+        apiError.body,
+        res.headers?.get?.('Retry-After'),
+      )
+    }
     throw apiError
   }
   useServiceStatus.getState().recover()
-  return res.json() as Promise<T>
+  try {
+    return (await res.json()) as T
+  } catch (err) {
+    if (!quiet) reportNoAnswer(err, limit) // cut off in the middle
+    throw err
+  }
 }
 
 // Authenticated GET. Attaches the bearer; on 401 clears the session and
 // redirects to login (the contract c2/c3 inherit for every bearer call).
-function authGet<T>(path: string): Promise<T> {
-  return authFetch<T>(path)
+function authGet<T>(path: string, quiet = false): Promise<T> {
+  return authFetch<T>(path, {}, undefined, quiet)
 }
 
 // Authenticated multipart POST (c3a). Sends FormData WITHOUT a Content-Type
@@ -282,8 +322,8 @@ function authGet<T>(path: string): Promise<T> {
 // Same bearer + 401-clear-redirect contract as authGet; non-401 errors (422
 // validation, 409 readiness, network) throw a PortalApiError the caller renders
 // inline.
-function authPost<T>(path: string, body: FormData): Promise<T> {
-  return authFetch<T>(path, { method: 'POST', body })
+function authPost<T>(path: string, body: FormData, quiet = false): Promise<T> {
+  return authFetch<T>(path, { method: 'POST', body }, undefined, quiet)
 }
 
 // Authenticated JSON request (R3): the recovery-email set/change, the
@@ -330,13 +370,19 @@ export const portalApi = {
   // file — the task's typical price; with one — the price of that file (read
   // by the doors, never stored). A file the doors refuse is a 422 with their
   // code, as the submission would be: read it with ``doorRefusal``.
-  estimateTask: (taskId: string, file?: File | null, responseLanguage?: string | null) => {
+  estimateTask: (
+    taskId: string,
+    file?: File | null,
+    responseLanguage?: string | null,
+    quiet = false,
+  ) => {
     const body = new FormData()
     if (file) body.append('file', file)
     if (responseLanguage) body.append('response_language', responseLanguage)
     return authPost<PortalReviewEstimate>(
       `/api/v1/portal/tasks/${taskId}/estimate`,
       body,
+      quiet,
     )
   },
   submitTest: (taskId: string, body: PortalTestSubmitRequest) =>
@@ -353,25 +399,29 @@ export const portalApi = {
   submissionPolicy: () =>
     authGet<SubmissionPolicyResponse>('/api/v1/portal/submission-policy'),
   courses: () => authGet<PortalCourseListItem[]>('/api/v1/portal/courses'),
-  courseMaterials: (rootId: string) =>
+  courseMaterials: (rootId: string, quiet = false) =>
     authGet<PortalMaterialTreeNode>(
       `/api/v1/portal/courses/${rootId}/materials`,
+      quiet,
     ),
   material: (materialId: string) =>
     authGet<PortalMediaResponse>(`/api/v1/portal/materials/${materialId}`),
   // c3b read-path. Own attempts on a task + one attempt's curated detail.
-  submissions: (taskId: string) =>
+  submissions: (taskId: string, quiet = false) =>
     authGet<PortalSubmissionListItem[]>(
       `/api/v1/portal/tasks/${taskId}/submissions`,
+      quiet,
     ),
-  submission: (submissionId: string) =>
+  submission: (submissionId: string, quiet = false) =>
     authGet<PortalSubmissionDetail>(
       `/api/v1/portal/submissions/${submissionId}`,
+      quiet,
     ),
   // Task 12a: Remark comments and replies
-  remarkThreads: (submissionId: string) =>
+  remarkThreads: (submissionId: string, quiet = false) =>
     authGet<RemarkThreads>(
       `/api/v1/portal/submissions/${submissionId}/comments`,
+      quiet,
     ),
   replyToRemark: (submissionId: string, req: CreateRemarkComment) =>
     postAuthJson<RemarkComment>(
@@ -472,7 +522,7 @@ export const portalApi = {
     authGet<PortalBillingOutlook>('/api/v1/portal/billing/outlook'),
   // Public package list and typical review costs (no student token).
   publicNumbers: async (): Promise<PortalPublicNumbers> => {
-    const res = await fetch(`${BASE_URL}/api/v1/public/numbers`)
+    const res = await fetch(`${BASE_URL}/api/v1/public/numbers`, { signal: readLimit() })
     if (!res.ok) throw await parseError(res)
     return res.json() as Promise<PortalPublicNumbers>
   },
