@@ -86,11 +86,12 @@ function extensionOf(name: string): string | null {
 }
 
 /**
- * Whether the server reads the file as an archive, the only form of a project: by
- * the end of its name, "Dockerfile.zip" too.
+ * Whether the server opens the file as an archive, the only form of a project: by
+ * the end of its name, "Dockerfile.zip" too. A ".gz" that is not a ".tar.gz" is one
+ * file packed: the server takes it and then cannot open it.
  */
 export const isArchive = ({ name }: File) =>
-  ARCHIVES.some((end) => name.normalize('NFKC').toLowerCase().endsWith(end))
+  /\.(zip|tgz|tar\.gz)$/.test(name.normalize('NFKC').toLowerCase())
 
 /** Why this file cannot be sent among these; null — as far as is known here, it can. */
 export function fileProblem(
@@ -105,9 +106,17 @@ export function fileProblem(
     return translate(language, 'portal.reason.wholeFile.forbiddenType.what')
   }
   if (files.length > 1) {
-    if (extension === null) return null
-    if (DOCUMENTS.includes(extension)) return translate(language, 'portal.files.documentAlone')
-    if (ARCHIVES.includes(extension)) return translate(language, 'portal.files.archiveAlone')
+    if (extension !== null && DOCUMENTS.includes(extension)) {
+      return translate(language, 'portal.files.documentAlone')
+    }
+    if (extension !== null && ARCHIVES.includes(extension)) {
+      return translate(language, 'portal.files.archiveAlone')
+    }
+    // Several go as an archive, and the server refuses it whole for one such file.
+    if (policy?.max_member_bytes !== undefined && file.size > policy.max_member_bytes) {
+      const max = formatFileSize(language, policy.max_member_bytes)
+      return translate(language, 'portal.files.tooLargeForSeveral', { max })
+    }
   } else if (policy !== null && file.size > policy.max_bytes) {
     const max = formatFileSize(language, policy.max_bytes)
     return translate(language, 'portal.submit.fileTooLarge', { max })

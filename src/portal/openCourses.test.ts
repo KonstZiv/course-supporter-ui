@@ -30,6 +30,57 @@ describe('open courses: the words of a refusal', () => {
     expect(rateLimitedText('uk', limited(null))).toBe('Забагато спроб. Спробуйте трохи згодом.')
   })
 
+  describe('the reason the server names is said', () => {
+    const over = (limit: unknown, retryAfter: number | null) =>
+      new PortalApiError(429, 'x', { detail: { code: 'rate_limited', limit } }, retryAfter)
+
+    it.each([
+      [
+        'course',
+        'Сьогодні на цей курс надійшло дуже багато заявок, тож запис тимчасово призупинено. Спробуйте, будь ласка, через 14 год.',
+        'This course has received a great many enrollment requests today, so enrollment is paused for now. Please try again in 14 h.',
+      ],
+      [
+        'email',
+        'На цю пошту сьогодні вже надіслано багато листів. Перевірте скриньку й теку «Спам»: там має бути лист із посиланням. Нову заявку можна подати через 14 год.',
+        'Many emails have already been sent to this address today. Check your inbox and the Spam folder: the email with the link should be there. You can send a new request in 14 h.',
+      ],
+      [
+        'network',
+        'З вашої мережі надійшло забагато заявок поспіль. Так буває у спільній мережі або з мобільним інтернетом. Спробуйте через 14 год або з іншої мережі.',
+        'Too many requests have come from your network in a row. This happens on a shared network or mobile internet. Try again in 14 h, or from another network.',
+      ],
+    ])('%s', (limit, uk, en) => {
+      expect(rateLimitedText('uk', over(limit, 840 * 60))).toBe(uk)
+      expect(rateLimitedText('en', over(limit, 840 * 60))).toBe(en)
+    })
+
+    it.each([
+      [1, '1 хв', '1 min'],
+      [60, '1 хв', '1 min'],
+      [61, '2 хв', '2 min'],
+      [90 * 60, '90 хв', '90 min'],
+      [90 * 60 + 1, '2 год', '2 h'],
+      [120 * 60, '2 год', '2 h'],
+      [120 * 60 + 1, '3 год', '3 h'],
+      [24 * 3600, '24 год', '24 h'],
+    ])('%i seconds: «%s»', (seconds, uk, en) => {
+      expect(rateLimitedText('uk', over('network', seconds))).toContain(`через ${uk} або`)
+      expect(rateLimitedText('en', over('network', seconds))).toContain(`in ${en}, or`)
+    })
+
+    it.each([['tenant'], ['constructor'], [null], [3], [undefined]])(
+      'one not known here (%s): the sentence there was',
+      (limit) => {
+        expect(rateLimitedText('uk', over(limit, 61))).toBe('Забагато спроб. Спробуйте через 2 хв.')
+      },
+    )
+
+    it('no time to wait: none is made up', () => {
+      expect(rateLimitedText('uk', over('course', null))).toBe('Забагато спроб. Спробуйте трохи згодом.')
+    })
+  })
+
   it('a 422 by its field: a weak password, an email, the rest', () => {
     const weak = new PortalApiError(422, 'x', { detail: 'Password must be at least 10 characters.' })
     const list = (field: string) =>

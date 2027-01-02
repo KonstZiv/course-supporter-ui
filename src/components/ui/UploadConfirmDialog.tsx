@@ -2,8 +2,11 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { Modal } from './Modal'
 import {
   CODE_ELIGIBLE_TEXT_EXTENSIONS,
+  DATA_ELIGIBLE_EXTENSIONS,
+  declaredSourceType,
   isVideoUrl,
 } from '../../utils/uploadRouting'
+import { MAX_DATA_SIZE_BYTES } from '../../utils/uploadValidation'
 import { isYamlFileName } from '../../utils/testDraft'
 import type {
   AssignmentType,
@@ -40,6 +43,10 @@ import { translateRich } from '../../i18n/translate'
 // and its role is always educational (it does not read the one sent). Any
 // other file or a link with that kind would be refused, so it is not sent.
 //
+// Data axis (#835): a file a task's program reads. .csv/.geojson/.log are one
+// by their name; .json/.txt when the author says so. It is always educational,
+// has no task kind and costs nothing, whatever is chosen for the rest.
+//
 // Price axis (BIL-E): with the node given, the processing of each file is
 // priced before the send — one estimate per file, from what the browser reads
 // of it (`materialFeatures`). Code and archives are prepared for free first
@@ -66,6 +73,7 @@ export interface UploadConfirmProps {
     role: MaterialRole,
     taskType: AssignmentType | null,
     asCode: boolean,
+    asData: boolean,
   ) => void
   onCancel: () => void
 }
@@ -77,11 +85,10 @@ const extOf = (name: string): string =>
 function paidKind(
   file: UploadConfirmFile,
   asCode: boolean,
+  asData: boolean,
 ): MaterialEstimateKind | null {
   const type =
-    asCode && CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(extOf(file.name))
-      ? 'code'
-      : file.sourceType
+    declaredSourceType(file.name, asCode, asData) ?? file.sourceType
   return type !== 'code' && isMaterialEstimateKind(type) ? type : null
 }
 
@@ -101,7 +108,7 @@ function useFileFeatures(
     void Promise.all(
       files.map(async (f) => {
         // An html file may be sent as code; as text it is read like any text.
-        const kind = paidKind(f, false)
+        const kind = paidKind(f, false, false)
         const features: ProcessingEstimateRequest =
           kind === null
             ? { kind: 'code' }
@@ -134,6 +141,7 @@ export function UploadConfirmDialog({
   const [role, setRole] = useState<MaterialRole | null>(null)
   const [taskType, setTaskType] = useState<AssignmentType | null>(null)
   const [asCode, setAsCode] = useState(false)
+  const [asData, setAsData] = useState(false)
   const hintId = useId()
 
   const pricing = open && nodeId !== undefined
@@ -145,34 +153,60 @@ export function UploadConfirmDialog({
       const kind = isVideoUrl(linkUrl) ? 'video' : 'web'
       return [{ estimate: () => estimateProcessing(nodeId, { kind }) }]
     }
+    const paid = files.filter((f) => paidKind(f, asCode, asData) !== null)
+    // Nothing to price: nothing to wait for while the files are read.
+    if (paid.length === 0) return []
     if (features === null) return null
-    return files.flatMap((f) => {
-      const kind = paidKind(f, asCode)
+    return paid.flatMap((f) => {
       const request = features.get(f)
-      if (kind === null || !request) return []
+      if (!request) return []
       return [{ estimate: () => estimateProcessing(nodeId, request) }]
     })
-  }, [pricing, nodeId, linkUrl, features, files, asCode])
+  }, [pricing, nodeId, linkUrl, features, files, asCode, asData])
   const price = useActionPrice(requests)
 
   const reset = () => {
     setRole(null)
     setTaskType(null)
     setAsCode(false)
+    setAsData(false)
   }
 
-  const isTest = taskType === 'test'
+  const typeOf = (f: UploadConfirmFile) =>
+    declaredSourceType(f.name, asCode, asData) ?? f.sourceType
+  const dataFiles = files.filter((f) => typeOf(f) === 'data')
+  const others = files.filter((f) => typeOf(f) !== 'data')
+  const dataOnly = dataFiles.length > 0 && others.length === 0
+  const tooBig = dataFiles.filter(
+    (f) => (f.file?.size ?? 0) > MAX_DATA_SIZE_BYTES,
+  )
+
+  // The task kind and the role are shown, not stored, where the batch decides
+  // them: the author's own pick comes back when the batch reads otherwise.
+  const chosenTask = dataOnly ? null : taskType
+  const isTest = chosenTask === 'test'
   const yamlOnly =
-    !linkUrl && files.length > 0 && files.every((f) => isYamlFileName(f.name))
+    !linkUrl && others.length > 0 && others.every((f) => isYamlFileName(f.name))
   const testFromYaml = isTest && yamlOnly
   const testRefused = isTest && !yamlOnly
-  // Shown, not stored: the author's own pick comes back if they change the
-  // kind again.
-  const chosenRole: MaterialRole | null = testFromYaml ? 'educational' : role
+  const roleFixed = testFromYaml || dataOnly
+  const chosenRole: MaterialRole | null = roleFixed ? 'educational' : role
+  // Said also when a methodological pick for the rest leaves the data file out.
+  const roleNote = testFromYaml
+    ? t('panel.upload.dialog.testAlwaysEducational')
+    : dataOnly || (dataFiles.length > 0 && role === 'methodological')
+      ? t('panel.upload.dialog.dataAlwaysEducational')
+      : null
+
+  const refusedBy =
+    [testRefused && `${hintId}-refused`, tooBig.length > 0 && `${hintId}-big`]
+      .filter(Boolean)
+      .join(' ') || undefined
+  const canConfirm = chosenRole !== null && !refusedBy && price.ready
 
   const handleConfirm = () => {
-    if (chosenRole && !testRefused && price.ready) {
-      onConfirm(chosenRole, taskType, asCode)
+    if (chosenRole && canConfirm) {
+      onConfirm(chosenRole, chosenTask, asCode, asData)
       reset()
     }
   }
@@ -189,11 +223,14 @@ export function UploadConfirmDialog({
       : t('panel.upload.dialog.filesCount', { count: files.length })
 
   // Code axis surfaces (files only — a link is never code).
-  const routedCode = !linkUrl && files.some((f) => f.sourceType === 'code')
+  const routedCode = !linkUrl && files.some((f) => typeOf(f) === 'code')
   const codeEligible =
     !linkUrl &&
     files.some((f) => CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(extOf(f.name)))
   const codeActive = routedCode || asCode
+  const dataEligible =
+    !linkUrl &&
+    files.some((f) => DATA_ELIGIBLE_EXTENSIONS.includes(extOf(f.name)))
 
   return (
     <Modal open={open} onClose={handleCancel} title={t('panel.upload.dialog.title')}>
@@ -206,13 +243,13 @@ export function UploadConfirmDialog({
         {t('panel.upload.dialog.choosePrompt')}
       </p>
 
-      <div className={`flex gap-3 ${testFromYaml ? 'mb-2' : 'mb-6'}`}>
+      <div className={`flex gap-3 ${roleNote ? 'mb-2' : 'mb-6'}`}>
         <button
           type="button"
           onClick={() => setRole('educational')}
-          disabled={testFromYaml}
+          disabled={roleFixed}
           aria-pressed={chosenRole === 'educational'}
-          aria-describedby={testFromYaml ? `${hintId}-role` : undefined}
+          aria-describedby={roleNote ? `${hintId}-role` : undefined}
           className={`
             flex-1 rounded-xl border-2 p-4 text-center transition-all
             disabled:cursor-not-allowed
@@ -230,9 +267,9 @@ export function UploadConfirmDialog({
         <button
           type="button"
           onClick={() => setRole('methodological')}
-          disabled={testFromYaml}
+          disabled={roleFixed}
           aria-pressed={chosenRole === 'methodological'}
-          aria-describedby={testFromYaml ? `${hintId}-role` : undefined}
+          aria-describedby={roleNote ? `${hintId}-role` : undefined}
           className={`
             flex-1 rounded-xl border-2 p-4 text-center transition-all
             disabled:cursor-not-allowed disabled:opacity-50
@@ -248,45 +285,47 @@ export function UploadConfirmDialog({
           </span>
         </button>
       </div>
-      {testFromYaml && (
+      {roleNote && (
         <p id={`${hintId}-role`} className="text-xs text-ink-muted mb-6">
-          {t('panel.upload.dialog.testAlwaysEducational')}
+          {roleNote}
         </p>
       )}
 
-      <div className="mb-4">
-        <p className="text-sm text-ink-muted mb-2">
-          {t('panel.upload.taskType.prompt')}
-        </p>
-        <div className="grid grid-cols-4 gap-2">
-          <button
-            onClick={() => setTaskType(null)}
-            className={`
-              rounded-lg border p-2 text-xs transition-all
-              ${taskType === null
-                ? 'border-navy bg-navy/5 text-ink font-medium'
-                : 'border-canvas-dark text-ink-muted hover:border-navy/40'}
-            `}
-          >
-            {t('panel.upload.taskType.notTask')}
-          </button>
-          {taskTypeOptions(language).map((opt) => (
+      {!dataOnly && (
+        <div className="mb-4">
+          <p className="text-sm text-ink-muted mb-2">
+            {t('panel.upload.taskType.prompt')}
+          </p>
+          <div className="grid grid-cols-4 gap-2">
             <button
-              key={opt.value}
-              onClick={() => setTaskType(opt.value)}
-              title={opt.hint}
+              onClick={() => setTaskType(null)}
               className={`
                 rounded-lg border p-2 text-xs transition-all
-                ${taskType === opt.value
-                  ? 'border-plum bg-plum/5 text-ink font-medium'
-                  : 'border-canvas-dark text-ink-muted hover:border-plum/40'}
+                ${taskType === null
+                  ? 'border-navy bg-navy/5 text-ink font-medium'
+                  : 'border-canvas-dark text-ink-muted hover:border-navy/40'}
               `}
             >
-              {opt.label}
+              {t('panel.upload.taskType.notTask')}
             </button>
-          ))}
+            {taskTypeOptions(language).map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => setTaskType(opt.value)}
+                title={opt.hint}
+                className={`
+                  rounded-lg border p-2 text-xs transition-all
+                  ${taskType === opt.value
+                    ? 'border-plum bg-plum/5 text-ink font-medium'
+                    : 'border-canvas-dark text-ink-muted hover:border-plum/40'}
+                `}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {codeEligible && (
         <label className="flex items-start gap-2 mb-3 cursor-pointer select-none">
@@ -303,6 +342,38 @@ export function UploadConfirmDialog({
             </span>
           </span>
         </label>
+      )}
+
+      {dataEligible && (
+        <label className="flex items-start gap-2 mb-3 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={asData}
+            onChange={(e) => setAsData(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span className="text-sm text-ink">
+            {t('panel.upload.data.label')}
+            <span className="block text-[11px] text-ink-muted">
+              {t('panel.upload.data.desc')}
+            </span>
+          </span>
+        </label>
+      )}
+
+      {dataFiles.length > 0 && (
+        <div className="rounded-lg bg-navy/5 border border-navy/15 p-3 mb-4 text-[12px] text-ink-muted">
+          {t('panel.upload.note.dataFile')}
+        </div>
+      )}
+      {tooBig.length > 0 && (
+        <div id={`${hintId}-big`} role="alert" className="mb-4 text-[12px] text-coral">
+          {tooBig.map((f, i) => (
+            <p key={i}>
+              {t('panel.upload.validation.dataTooLarge', { name: f.name })}
+            </p>
+          ))}
+        </div>
       )}
 
       {/* One note at a time: the «Тест» kind decides how the file is read,
@@ -339,8 +410,8 @@ export function UploadConfirmDialog({
         <button
           className="btn-primary btn-sm"
           onClick={handleConfirm}
-          disabled={chosenRole === null || testRefused || !price.ready}
-          aria-describedby={testRefused ? `${hintId}-refused` : undefined}
+          disabled={!canConfirm}
+          aria-describedby={refusedBy}
         >
           {t('panel.upload.dialog.confirm')}
         </button>

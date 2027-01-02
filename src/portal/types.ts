@@ -138,7 +138,14 @@ export interface PortalSubmissionOverlay {
 }
 
 export type PortalMaterialKind = 'material' | 'task'
-export type PortalSourceType = 'video' | 'presentation' | 'text' | 'web' | 'audio' | 'code'
+export type PortalSourceType =
+  | 'video'
+  | 'presentation'
+  | 'text'
+  | 'web'
+  | 'audio'
+  | 'code'
+  | 'data'
 
 // KD18 P5: the active base descriptor for a project task. ``state='ready'``
 // describes the active (latest READY) version — the student may submit and
@@ -192,6 +199,17 @@ export interface PortalMaterialItem {
   // False — a task that takes no works yet: its author has not had the criteria
   // composed. A submission is then a 409 ``criteria_not_ready``.
   accepts_submissions?: boolean
+  // The data files of a task answered with a file; they are not steps. A data file
+  // with no task before it is a step, ``source_type`` "data".
+  files?: PortalMaterialFile[]
+}
+
+// A file a student's program reads: ``GET /portal/materials/{id}`` gives its link.
+export interface PortalMaterialFile {
+  id: string
+  label: string
+  // The name it is saved under; null — the server does not know it.
+  filename: string | null
 }
 
 export interface PortalMaterialTreeNode {
@@ -661,6 +679,9 @@ export interface SubmissionPolicyEntry {
   // Whether the whole project must arrive as one archive; a loose file is
   // refused server-side with ``ARCHIVE_ONLY``.
   archive_only: boolean
+  // The largest one file of an archive may be, unpacked. Optional: an older
+  // backend does not send it.
+  max_member_bytes?: number
 }
 
 export interface SubmissionPolicyResponse {
@@ -862,6 +883,14 @@ export interface PortalUnitsShortfall {
   price_units: number
   available_units: number
   missing_units: number
+}
+
+// The numbers of a 409 ``price_changed`` refusal of a submission: the price has
+// grown above the one shown to the student. A price that did not come is null, and
+// is to be asked for again.
+export interface PortalPriceChanged {
+  price_units: number | null
+  available_units: number | null
 }
 
 // --- Open courses (O-1): enrollment by a course link, login by email ---

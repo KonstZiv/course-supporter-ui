@@ -8,7 +8,8 @@ const { getMock, postMock, putMock, deleteMock } = vi.hoisted(() => ({
   deleteMock: vi.fn(),
 }))
 
-vi.mock('./client', () => ({
+vi.mock('./client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./client')>()),
   api: {
     get: getMock,
     post: postMock,
@@ -29,9 +30,36 @@ describe('criteriaApi', () => {
     expect(getMock).toHaveBeenCalledWith('/api/v1/documents/doc-123/criteria')
   })
 
-  it('calls compose with POST /api/v1/documents/{documentId}/criteria/compose', async () => {
-    criteriaApi.compose('doc-123')
-    expect(postMock).toHaveBeenCalledWith('/api/v1/documents/doc-123/criteria/compose')
+  it.each([
+    [{ again: false }, ''],
+    [{ again: false, shownPriceUnits: 38 }, '?shown_price_units=38'],
+    [{ again: false, shownPriceUnits: 0 }, '?shown_price_units=0'],
+    [{ again: true }, '?again=true'],
+    [{ again: true, shownPriceUnits: 38 }, '?again=true&shown_price_units=38'],
+  ])('calls compose with %o in the address', (options, search) => {
+    criteriaApi.compose('doc-123', options)
+    expect(postMock).toHaveBeenCalledWith(
+      `/api/v1/documents/doc-123/criteria/compose${search}`,
+    )
+  })
+
+  it('calls keep with POST /api/v1/documents/{documentId}/criteria/keep', () => {
+    criteriaApi.keep('doc-123')
+    expect(postMock).toHaveBeenCalledWith('/api/v1/documents/doc-123/criteria/keep')
+  })
+
+  it('reads and composes for a section', () => {
+    criteriaApi.readNode('node-1')
+    expect(getMock).toHaveBeenCalledWith('/api/v1/nodes/node-1/criteria')
+
+    criteriaApi.composeNode('node-1', 'missing', 456)
+    expect(postMock).toHaveBeenLastCalledWith(
+      '/api/v1/nodes/node-1/criteria/compose?scope=missing&shown_price_units=456',
+    )
+    criteriaApi.composeNode('node-1', 'changed')
+    expect(postMock).toHaveBeenLastCalledWith(
+      '/api/v1/nodes/node-1/criteria/compose?scope=changed',
+    )
   })
 
   it('calls replace with PUT /api/v1/documents/{documentId}/criteria/override', async () => {

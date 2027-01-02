@@ -73,6 +73,13 @@ export function CoursePage() {
     setTree(fresh)
   }, [tree, setTree])
 
+  // A saved description may make criteria outdated: the panel asks again.
+  const [descriptionRevision, setDescriptionRevision] = useState(0)
+  const handleSummaryChanged = useCallback(() => {
+    setDescriptionRevision((n) => n + 1)
+    void refreshTree()
+  }, [refreshTree])
+
   const runGeneration = useCallback(
     async (nodeId: string, nodeTitle: string, force: boolean) => {
       try {
@@ -286,6 +293,7 @@ export function CoursePage() {
         {selectedNodeId && (
           <NodeDetailPanel
             onOpenSummary={(id, title) => setSummaryNode({ id, title })}
+            descriptionRevision={descriptionRevision}
           />
         )}
       </div>
@@ -344,7 +352,7 @@ export function CoursePage() {
           nodeId={summaryNode.id}
           nodeTitle={summaryNode.title}
           onClose={() => setSummaryNode(null)}
-          onChanged={refreshTree}
+          onChanged={handleSummaryChanged}
         />
       )}
     </div>

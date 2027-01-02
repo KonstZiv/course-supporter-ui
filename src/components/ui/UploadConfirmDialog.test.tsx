@@ -56,14 +56,14 @@ describe('UploadConfirmDialog — code axis', () => {
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByText('Навчальний'))
     fireEvent.click(screen.getByText('Завантажити'))
-    expect(onConfirm).toHaveBeenCalledWith('educational', null, true)
+    expect(onConfirm).toHaveBeenCalledWith('educational', null, true, false)
   })
 
   it('defaults asCode to false for ordinary uploads', () => {
     const onConfirm = renderDialog([{ name: 'slides.pdf', sourceType: 'presentation' }])
     fireEvent.click(screen.getByText('Методичний'))
     fireEvent.click(screen.getByText('Завантажити'))
-    expect(onConfirm).toHaveBeenCalledWith('methodological', null, false)
+    expect(onConfirm).toHaveBeenCalledWith('methodological', null, false, false)
   })
 })
 
@@ -93,7 +93,7 @@ describe('UploadConfirmDialog — a YAML test (task 07c)', () => {
     expect(methodological).toBeDisabled()
 
     fireEvent.click(screen.getByText('Завантажити'))
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith('educational', 'test', false)
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith('educational', 'test', false, false)
   })
 
   it('does not upload a test from a file that is not YAML', () => {

@@ -58,11 +58,11 @@ describe('useReviewEstimate', () => {
     )
 
     expect(mockedEstimate).toHaveBeenCalledTimes(1)
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'ukr')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'ukr', false)
 
     rerender({ lang: 'eng' })
     expect(mockedEstimate).toHaveBeenCalledTimes(2)
-    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'eng')
+    expect(mockedEstimate).toHaveBeenLastCalledWith('task-1', null, 'eng', false)
     expect(result.current.outcome).toEqual({ status: 'pending' })
 
     const newer = estimate({ price_units: 8 })

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { PortalMaterialView, extOf } from './PortalMaterialView'
 import type {
   PortalMaterialItem,
@@ -64,7 +64,7 @@ describe('PortalMaterialView render matrix', () => {
     fireEvent.click(play)
     const iframe = container.querySelector('iframe')
     expect(iframe?.getAttribute('src')).toMatch(
-      /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1$/,
+      /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1&/,
     )
     expect(affordance()).toBeInTheDocument()
   })
@@ -154,6 +154,34 @@ describe('a Markdown material wider than its column', () => {
       '[&_pre]:overflow-x-auto',
     )
   })
+})
+
+it('one Markdown material after another: the first, left in mid-reading, is no failure', async () => {
+  let first!: AbortSignal
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, { signal }: { signal: AbortSignal }) => {
+      if (url.includes('first')) first = signal
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () =>
+          reject(new DOMException('Fetch is aborted', 'AbortError')),
+        ),
+      )
+    }),
+  )
+  const of = (name: string): PortalMediaResponse => ({
+    kind: 'file',
+    url: `https://b2.example/${name}.md?X-Amz=1`,
+    slide_urls: null,
+  })
+  const { rerender } = view(of('first'), 'text')
+  const reading = screen.getByRole('status').textContent
+  rerender(<PortalMaterialView media={of('second')} item={item('text')} />)
+  await act(async () => undefined)
+  expect(first.aborted).toBe(true)
+  expect(screen.getByRole('status')).toHaveTextContent(reading!)
+  expect(screen.queryByText(/Не вдалося/)).toBeNull()
+  vi.unstubAllGlobals()
 })
 
 describe('extOf — format signal from the signed key path', () => {

@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { Download, ExternalLink } from 'lucide-react'
+import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
-import { kindOf } from '../purpose'
+import type { FullScreen } from '../hooks/useFullScreen'
+import { READ_LIMIT } from '../api/portalClient'
+import { kindOf, purposeOf } from '../purpose'
+import { Loading } from './Loading'
 import { MarkdownContent } from './MarkdownContent'
+import { MaterialFrame } from './MaterialFrame'
+import { MediaFile } from './MediaFile'
 import { SlidesCarousel } from './SlidesCarousel'
 import { YoutubeClickToPlay } from './YoutubeClickToPlay'
 import { youtubeEmbedUrl } from './youtube'
@@ -62,8 +68,17 @@ export const extOf = (url: string): string =>
 // A .md material rendered as formatted Markdown (student-path step Б, ratify Р6):
 // the client fetches the signed URL's text (CORS opened by the portalMediaFetch
 // B2 rule) and renders it through the shared MarkdownContent (GFM + mermaid). A
-// guaranteed "Відкрити / Завантажити" affordance backs it (corrective 2).
-function MarkdownMaterial({ url }: { url: string }) {
+// guaranteed "Відкрити / Завантажити" affordance backs it (corrective 2). The
+// frame comes with the text: without one there is nothing to open wide.
+function MarkdownMaterial({
+  url,
+  framed,
+  onBroken,
+}: {
+  url: string
+  framed: Framed
+  onBroken?: (broken: boolean) => void
+}) {
   const t = useT()
   const [state, setState] = useState<
     | { status: 'loading' }
@@ -73,6 +88,8 @@ function MarkdownMaterial({ url }: { url: string }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let left = false
+    const limit = window.setTimeout(() => controller.abort(), READ_LIMIT)
     setState({ status: 'loading' })
     fetch(url, { signal: controller.signal })
       .then((res) => {
@@ -80,19 +97,20 @@ function MarkdownMaterial({ url }: { url: string }) {
         return res.text()
       })
       .then((text) => setState({ status: 'ready', text }))
-      .catch((err) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
+      .catch(() => {
+        if (left) return
         setState({ status: 'error' })
+        onBroken?.(true)
       })
-    return () => controller.abort()
-  }, [url])
+      .finally(() => window.clearTimeout(limit))
+    return () => {
+      left = true
+      controller.abort()
+    }
+  }, [url, onBroken])
 
   if (state.status === 'loading') {
-    return (
-      <p data-absent className="text-ink-muted py-8 text-center">
-        {t('portal.material.notesLoading')}
-      </p>
-    )
+    return <Loading className="py-8" words="portal.material.notesLoading" />
   }
   if (state.status === 'error') {
     return (
@@ -106,25 +124,54 @@ function MarkdownMaterial({ url }: { url: string }) {
   }
   return (
     <div>
-      <MarkdownContent markdown={state.text} size="page" />
+      {framed('text', <MarkdownContent markdown={state.text} size="page" />)}
       <OpenLink url={url} />
     </div>
   )
 }
+
+/** What the portal shows itself, in the frame that can take the whole screen. */
+type Framed = (
+  look: ComponentProps<typeof MaterialFrame>['look'],
+  shown: ReactNode,
+  className?: string,
+) => ReactNode
 
 export function PortalMaterialView({
   media,
   item,
   slide,
   onSlide,
+  onBroken,
+  lesson,
+  full,
 }: {
   media: PortalMediaResponse
   item: PortalMaterialItem
   slide?: number
   onSlide?: (slide: number) => void
+  /** True — a slide, a recording or a text has not come from the storage; false — a slide has after all. */
+  onBroken?: (broken: boolean) => void
+  /** The name of the lesson, over a material on the whole screen. */
+  lesson?: string
+  /** None — the material does not open over the whole screen: a task's own. */
+  full?: FullScreen
 }) {
   const t = useT()
   const first = kindOf(item) === 'video'
+  const wide = full?.open === true
+  const framed: Framed = (look, shown, className) => (
+    <MaterialFrame
+      full={full}
+      lesson={lesson}
+      purpose={purposeOf(item)}
+      look={look}
+      tall={media.kind === 'external' && media.url?.includes('/shorts/')}
+      className={className}
+    >
+      {shown}
+    </MaterialFrame>
+  )
   if (media.kind === 'slides') {
     const slides = media.slide_urls ?? []
     if (slides.length === 0) {
@@ -132,7 +179,16 @@ export function PortalMaterialView({
         <p className="text-ink-muted py-8 text-center">{t('portal.material.slidesPending')}</p>
       )
     }
-    return <SlidesCarousel slides={slides} first={slide} onSlide={onSlide} />
+    return framed(
+      'screen',
+      <SlidesCarousel
+        slides={slides}
+        first={slide}
+        onSlide={onSlide}
+        onBroken={onBroken}
+        full={wide}
+      />,
+    )
   }
 
   if (media.kind === 'external') {
@@ -145,9 +201,17 @@ export function PortalMaterialView({
     if (embed) {
       return (
         <div className={first ? 'max-lg:contents' : undefined}>
-          <div className={first ? VIDEO_FIRST : undefined}>
-            <YoutubeClickToPlay key={embed} embedUrl={embed} title={item.label} />
-          </div>
+          {framed(
+            'screen',
+            <YoutubeClickToPlay
+              key={embed}
+              embedUrl={embed}
+              title={item.label}
+              materialId={item.id}
+              full={wide}
+            />,
+            first ? VIDEO_FIRST : undefined,
+          )}
           <OpenLink url={media.url} />
         </div>
       )
@@ -162,9 +226,9 @@ export function PortalMaterialView({
   if (media.kind === 'file') {
     if (!media.url) return <Unrenderable />
     const url = media.url
-    if (item.source_type === 'code') {
+    if (item.source_type === 'code' || item.source_type === 'data') {
       // R7 (task-code-materials): code is download-only — single file and
-      // project archive alike. The URL is presigned with an attachment
+      // project archive alike; so is a data file, whatever its extension. The URL is presigned with an attachment
       // disposition server-side (R3), so no inline render is attempted.
       return (
         <div className="py-4">
@@ -178,13 +242,22 @@ export function PortalMaterialView({
     if (item.source_type === 'video') {
       return (
         <div className={first ? 'max-lg:contents' : undefined}>
-          <div className={first ? VIDEO_FIRST : undefined}>
-            <video
-              controls
+          {framed(
+            'screen',
+            <MediaFile
+              kind="video"
               src={url}
-              className="w-full rounded-2xl bg-ink max-lg:max-h-[inherit] max-lg:rounded-none max-lg:[aspect-ratio:auto_16/9]"
-            />
-          </div>
+              materialId={item.id}
+              onBroken={onBroken}
+              className={clsx(
+                'w-full bg-ink',
+                wide
+                  ? 'h-full'
+                  : 'rounded-2xl max-lg:max-h-[inherit] max-lg:rounded-none max-lg:[aspect-ratio:auto_16/9]',
+              )}
+            />,
+            first ? VIDEO_FIRST : undefined,
+          )}
           <OpenLink url={url} />
         </div>
       )
@@ -192,7 +265,13 @@ export function PortalMaterialView({
     if (item.source_type === 'audio') {
       return (
         <div>
-          <audio controls src={url} className="w-full" />
+          <MediaFile
+            kind="audio"
+            src={url}
+            materialId={item.id}
+            onBroken={onBroken}
+            className="w-full"
+          />
           <OpenLink url={url} />
         </div>
       )
@@ -201,6 +280,9 @@ export function PortalMaterialView({
     // Total: every branch returns; the final else covers docx and any future
     // extension with an honest no-preview notice, never a broken iframe.
     const ext = extOf(url)
+    const fileFrame = wide
+      ? 'block h-full w-full bg-white'
+      : 'w-full h-[60vh] rounded-lg border border-canvas-dark/40 bg-white'
     if (ext === 'pdf') {
       // F5 (task-code-materials): the served-file iframe is sandboxed (no
       // scripts, no same-origin) for every type EXCEPT pdf — the built-in pdf
@@ -208,28 +290,19 @@ export function PortalMaterialView({
       // (author→student trust boundary).
       return (
         <div>
-          <iframe
-            src={url}
-            title={item.label}
-            className="w-full h-[60vh] rounded-lg border border-canvas-dark/40 bg-white"
-          />
+          {framed('file', <iframe src={url} title={item.label} className={fileFrame} />)}
           <OpenLink url={url} />
         </div>
       )
     }
     if (ext === 'md' || ext === 'markdown') {
-      return <MarkdownMaterial url={url} />
+      return <MarkdownMaterial url={url} framed={framed} onBroken={onBroken} />
     }
     if (ext === 'txt' || ext === 'html' || ext === 'htm') {
       // Best-effort inline; sandboxed (no scripts, no same-origin).
       return (
         <div>
-          <iframe
-            src={url}
-            title={item.label}
-            sandbox=""
-            className="w-full h-[60vh] rounded-lg border border-canvas-dark/40 bg-white"
-          />
+          {framed('file', <iframe src={url} title={item.label} sandbox="" className={fileFrame} />)}
           <OpenLink url={url} />
         </div>
       )

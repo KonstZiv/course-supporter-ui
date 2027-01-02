@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from './MarkdownContent'
 import { RemarkThreads } from './RemarkThreads'
 import { Loader2 } from 'lucide-react'
+import { clsx } from 'clsx'
 import { portalApi, PortalApiError } from '../api/portalClient'
+import { useOnRecovery } from '../hooks/useOnRecovery'
 import type {
   FeedbackTouch,
   FeedbackValue,
@@ -24,7 +26,10 @@ import {
 } from '../rejectionReasons'
 import { encodingDisplayName, shouldReportEncoding } from '../encodingNames'
 import { touchErrorMessage } from '../submissionCodes'
+import { verdictWord, type Judged } from '../verdict'
+import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import { BuyUnitsLink } from './billing/UnitsCost'
+import { SessionOver } from './SessionOver'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import { Message } from '../../i18n/Message'
 
@@ -246,38 +251,51 @@ function ReviewTouch({
 // The backend's error_message is read at no layer — it is not on the contract.
 export function PortalReviewDetail({
   row,
+  task,
   withScore = true,
 }: {
   row: PortalSubmissionListItem
+  task?: Judged
   // False where the outcome already stands over the review (``AttemptResult``).
   withScore?: boolean
 }) {
   const { id: submissionId, presentation } = row
   const reviewed = isReviewed(presentation.state)
   const [detail, setDetail] = useState<PortalSubmissionDetail | null>(null)
-  const [error, setError] = useState(false)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  // The number of the latest request: an answer to any other is out of date.
+  const latest = useRef(0)
+  // Opened while under review: what comes then comes by itself, and is read quietly.
+  const [quiet] = useState(!reviewed)
   const language = useLanguage()
   const t = useT()
 
+  const read = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const d = await portalApi.submission(submissionId, quiet)
+      if (request !== latest.current) return
+      setDetail(d)
+      setFailure(null)
+    } catch (err) {
+      if (request !== latest.current) return
+      if (!quiet && err instanceof PortalApiError && err.status === 401) return // centralised
+      setFailure(failureOf(err, quiet))
+    }
+  }, [submissionId, quiet])
+
   useEffect(() => {
     if (!reviewed) return // every other state renders from the row alone
-    let active = true
+    const requests = latest
     setDetail(null)
-    setError(false)
-    portalApi
-      .submission(submissionId)
-      .then((d) => {
-        if (active) setDetail(d)
-      })
-      .catch((err) => {
-        if (!active) return
-        if (err instanceof PortalApiError && err.status === 401) return // centralised
-        setError(true)
-      })
-    return () => {
-      active = false
-    }
-  }, [submissionId, reviewed])
+    setFailure(null)
+    void read()
+    return () => void requests.current++
+  }, [read, reviewed])
+  useReviewWait(failure === 'awaited', read)
+  useOnRecovery(() => {
+    if (failure === 'final') void read()
+  })
 
   if (!reviewed) {
     // One branch for the four states that have no review to show. The sentence
@@ -309,14 +327,18 @@ export function PortalReviewDetail({
   // reviewed. The unread files come from the ROW, so the caveat is on screen
   // before the review is — it does not depend on the fetch, and a student
   // should not read a score for a second believing the whole work was graded.
-  if (error) {
+  if (failure !== null) {
     return (
       <div className="space-y-3">
         <RecoveredEncodingBlock encoding={row.recovered_encoding} />
         <NotOpenedBlock entries={row.not_opened} />
-        <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
-          {t('portal.review.loadFailed')}
-        </div>
+        {failure === 'ended' ? (
+          <SessionOver />
+        ) : (
+          <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
+            {t('portal.review.loadFailed')}
+          </div>
+        )}
       </div>
     )
   }
@@ -334,6 +356,7 @@ export function PortalReviewDetail({
   }
 
   const passed = detail.verdict?.passed ?? false
+  const { word, spoken } = verdictWord(task, passed)
   return (
     <div className="space-y-3">
       <RecoveredEncodingBlock encoding={row.recovered_encoding} />
@@ -342,11 +365,12 @@ export function PortalReviewDetail({
         <div className="flex items-center gap-2 text-sm">
           <span className="font-medium text-ink">{detail.score}/100</span>
           <span
-            className={`text-xs px-2 py-0.5 rounded-full ${
-              passed ? 'bg-forest-pale text-forest' : 'bg-coral-pale text-coral'
-            }`}
+            className={clsx(
+              spoken ? 'sr-only' : 'text-xs px-2 py-0.5 rounded-full',
+              passed ? 'bg-forest-pale text-forest' : 'bg-coral-pale text-coral',
+            )}
           >
-            {passed ? t('portal.verdict.passed') : t('portal.verdict.notPassed')}
+            {t(word)}
           </span>
         </div>
       )}
@@ -360,6 +384,7 @@ export function PortalReviewDetail({
         <RemarkThreads
           submissionId={submissionId}
           structure={detail.structure}
+          quiet={quiet}
         />
       )}
       {detail.review_markdown && (

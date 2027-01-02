@@ -4,11 +4,37 @@ import {
   doorRefusal,
   portalApi,
   PortalApiError,
+  portalLogin,
+  refusedFiles,
   refusedSignupId,
 } from './portalClient'
 import { RECOVERY_EMAIL_SAVED } from '../signInReturn'
 import { usePortalSession } from '../stores/session'
 import { useServiceStatus } from '../../serviceStatus/store'
+
+describe('refusedFiles', () => {
+  const refused = (body: unknown) => refusedFiles(new PortalApiError(422, 'x', body))
+  const of = (not_opened: unknown) => refused({ detail: { code: 'empty_document', not_opened } })
+  const png = { path: 'a.png', reason: 'forbidden_type', size: 9 }
+
+  it('the files a refusal names', () => {
+    expect(of([png])).toEqual([png])
+  })
+
+  it('what is not a file is left out, the rest stays', () => {
+    const odd = [null, 'a.png', 3, [], {}, { path: 'b.png' }, { path: 1, reason: 'x' }, { path: {}, reason: {} }]
+    expect(of([...odd, png])).toEqual([png])
+  })
+
+  it.each([[null], ['a.png'], [{ path: 'a.png' }], [undefined]])('not a list: %j', (not_opened) => {
+    expect(of(not_opened)).toEqual([])
+  })
+
+  it.each([[null], ['x'], [{ detail: null }], [{ detail: 'x' }]])('no object of a refusal: %j', (body) => {
+    expect(refused(body)).toEqual([])
+    expect(refusedFiles(new Error('x'))).toEqual([])
+  })
+})
 
 describe('portalApi.submitTask (authPost)', () => {
   beforeEach(() => {
@@ -560,7 +586,8 @@ describe('portalApi open courses (O-1)', () => {
     expect(await portalApi.joinCard(T, 'k/ey')).toEqual(card)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined]
     expect(url).toBe(`/api/v1/portal/join/${T}/k%2Fey`)
-    expect(init).toBeUndefined()
+    expect(init?.method).toBeUndefined()
+    expect(init?.headers).toBeUndefined()
   })
 
   it('the signup POSTs JSON without a bearer and returns the 202 body', async () => {
@@ -773,5 +800,83 @@ describe('portalApi.publicNumbers', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined]
     expect(url).toContain('/api/v1/public/numbers')
     expect(init?.headers).toBeUndefined()
+  })
+})
+
+describe('how long an answer is waited for', () => {
+  const calls: RequestInit[] = []
+  const status = () => useServiceStatus.getState().status
+  beforeEach(() => {
+    calls.length = 0
+    useServiceStatus.setState({ status: 'ok' })
+    usePortalSession.getState().setSession({ token: 'jwt', tenantId: 't', studentId: 's', displayName: null })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_: string, init: RequestInit = {}) => {
+        calls.push(init)
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })
+      }),
+    )
+  })
+  afterEach(() => {
+    useServiceStatus.setState({ status: 'ok' })
+    vi.unstubAllGlobals()
+  })
+  const form = () => new FormData()
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['a work', () => portalApi.submitTask('t', form())],
+    ['the answers of a test', () => portalApi.submitTest('t', { answers: {}, test_version: 'v' })],
+    ['a reply', () => portalApi.replyToRemark('s', { item_id: 'i', body: 'b', parent_id: null })],
+    ['a payment', () => portalApi.billingCheckout('p')],
+    ['the consent to it', () => portalApi.billingConsent('v1', 'sha')],
+    ['a word about a review', () => portalApi.touchReview('s', 'helpful' as never)],
+    ['the price of files, which are long on their way', () => portalApi.estimateTask('t')],
+    ['a sign-up', () => portalApi.joinSignup('t', 'k', {} as never)],
+    ['the sign-in', () => portalLogin({ tenant_id: 't', login: 'l', password: 'p' })],
+  ])('%s: for ever', async (_, call) => {
+    await call()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.method).toBe('POST')
+    expect(calls[0]!.signal ?? null).toBeNull()
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['the course', () => portalApi.courseMaterials('r')],
+    ['quietly too', () => portalApi.submissions('t', true)],
+    ['the card of an open course', () => portalApi.joinCard('t', 'k')],
+    ['the public numbers', () => portalApi.publicNumbers()],
+    ['where a payment stands', () => portalApi.billingCheckoutState('c')],
+  ])('a reading, %s: for a minute', async (_, call) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await call()
+    expect(timeout.mock.calls).toEqual([[60_000]])
+    expect(calls[0]!.signal).toBe(timeout.mock.results[0]!.value)
+    timeout.mockRestore()
+  })
+
+  // Chromium gives the reason of the signal, Safari says "aborted" whatever it was.
+  it.each(['TimeoutError', 'AbortError'])('given up (%s): the server is said to be away, unless asked quietly', async (name) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort())
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('given up', name)))
+    await expect(portalApi.submissions('t', true)).rejects.toThrow('given up')
+    expect(status()).toBe('ok')
+    await expect(portalApi.submissions('t')).rejects.toThrow('given up')
+    expect(status()).toBe('unreachable')
+    useServiceStatus.setState({ status: 'ok' })
+    await expect(portalApi.joinCard('t', 'k')).rejects.toThrow('given up')
+    expect(status()).toBe('unreachable')
+    timeout.mockRestore()
+  })
+
+  it('a browser that cannot count the time asks all the same', async () => {
+    const { timeout } = AbortSignal
+    Reflect.deleteProperty(AbortSignal, 'timeout')
+    try {
+      await portalApi.submissions('t')
+    } finally {
+      AbortSignal.timeout = timeout
+    }
+    expect(calls).toHaveLength(1)
   })
 })

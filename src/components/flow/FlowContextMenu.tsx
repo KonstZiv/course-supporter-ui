@@ -13,8 +13,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { nodesApi } from '../../api/nodes'
 import {
-  CODE_ELIGIBLE_TEXT_EXTENSIONS,
   sourceTypeForExtension,
+  uploadAs,
+  dataFilesLast,
   UPLOAD_ACCEPT_ATTR,
 } from '../../utils/uploadRouting'
 import { validateUploadFiles } from '../../utils/uploadValidation'
@@ -243,8 +244,11 @@ export function FlowContextMenu({ position, onClose, onGenerate }: Props) {
       const documents = await documentsApi.list(position.nodeId)
       // Only a failed material is started again (answer 23.2): a ready one is
       // refused without force, which this item does not send. A test is never
-      // processed, so it is never failed and falls out here too.
-      failed = documents.filter((doc) => doc.state === 'error')
+      // processed, so it is never failed and falls out here too; a data file
+      // the server refuses to process at all.
+      failed = documents.filter(
+        (doc) => doc.state === 'error' && doc.source_type !== 'data',
+      )
       if (failed.length === 0) {
         setProcessNotice({ kind: 'nothing_failed' })
         return
@@ -313,25 +317,22 @@ export function FlowContextMenu({ position, onClose, onGenerate }: Props) {
       role: MaterialRole,
       taskType: AssignmentType | null,
       asCode: boolean,
+      asData: boolean,
     ) => {
       const files = pendingUpload
       setPendingUpload([])
-      const tasks: UploadTask[] = files.map((file) => {
-        const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-        const type =
-          asCode && CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(ext)
-            ? 'code'
-            : sourceTypeForExtension(ext)
+      const tasks: UploadTask[] = dataFilesLast(files, asData).map((file) => {
+        const sent = uploadAs(file.name, role, taskType, asCode, asData)
         return {
           label: file.name,
           send: (onProgress) =>
             documentsApi.upload(
               position.nodeId,
               file,
-              type,
-              role,
+              sent.sourceType,
+              sent.role,
               null,
-              taskType,
+              sent.taskType,
               onProgress,
             ),
         }

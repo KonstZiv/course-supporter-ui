@@ -1,4 +1,4 @@
-import type { SourceType } from '../types/api'
+import type { AssignmentType, MaterialRole, SourceType } from '../types/api'
 
 /**
  * Single source of truth for upload routing (task 2.4.8).
@@ -11,7 +11,7 @@ import type { SourceType } from '../types/api'
  * The whitelist mirrors the backend AUTHORED_POLICY.allowed_extensions
  * (course-supporter security/policies.py, 52 extensions as of
  * task-code-materials commit 3: 19 legacy + zip + 32 code extensions beyond
- * the html/htm overlap). The backend is canonical; the drift-guard in
+ * the html/htm overlap) and the data files' csv, geojson and log (#835). The backend is canonical; the drift-guard in
  * uploadRouting.test.ts fails if these diverge from the documented backend set.
  */
 
@@ -54,6 +54,14 @@ export const CODE_ROUTED_EXTENSIONS: readonly string[] = [
 
 const ARCHIVE_EXTENSIONS: readonly string[] = ['zip']
 
+// Files a task's program reads -> source_type 'data' (course-supporter #835):
+// the students download them, nothing reads what is in them.
+const DATA_ROUTED_EXTENSIONS: readonly string[] = ['csv', 'geojson', 'log']
+
+// Extensions with another reading by default, which the author may declare a
+// task's file in the upload dialog.
+export const DATA_ELIGIBLE_EXTENSIONS: readonly string[] = ['json', 'txt']
+
 // Text-family extensions the author may EXPLICITLY re-declare as code in the
 // upload dialog (the ratified defect-#9 axis: html-as-code is author intent,
 // not extension-derived). Mirrors the backend rule: source_type=code accepts
@@ -62,7 +70,7 @@ const ARCHIVE_EXTENSIONS: readonly string[] = ['zip']
 // would 400 at the light-gate).
 export const CODE_ELIGIBLE_TEXT_EXTENSIONS: readonly string[] = ['html', 'htm']
 
-/** Full accepted-extension set (52) — the source for every accept string. */
+/** Full accepted-extension set (55) — the source for every accept string. */
 export const ALL_UPLOAD_EXTENSIONS: readonly string[] = [
   ...VIDEO_EXTENSIONS,
   ...AUDIO_EXTENSIONS,
@@ -71,6 +79,7 @@ export const ALL_UPLOAD_EXTENSIONS: readonly string[] = [
   ...TEXT_FAMILY_EXTENSIONS,
   ...CODE_ROUTED_EXTENSIONS,
   ...ARCHIVE_EXTENSIONS,
+  ...DATA_ROUTED_EXTENSIONS,
 ]
 
 const dotted = (ext: string): string => `.${ext}`
@@ -80,7 +89,7 @@ const dotted = (ext: string): string => `.${ext}`
 /**
  * Map a lower-cased file extension (no leading dot) to its upload source_type.
  *
- * Everything outside the audio / video / presentation groups maps to `text`
+ * Everything outside the audio / video / presentation / code / data groups maps to `text`
  * (the backend TextProcessor handles md/markdown/docx/txt/html/htm). `web` is
  * reserved for the URL path only — a *file* never routes to `web` (an uploaded
  * .html is a local file for TextProcessor, not a URL to scrape). Unknown
@@ -91,9 +100,50 @@ export function sourceTypeForExtension(ext: string): SourceType {
   if (AUDIO_EXTENSIONS.includes(ext)) return 'audio'
   if (VIDEO_EXTENSIONS.includes(ext)) return 'video'
   if (PRESENTATION_EXTENSIONS.includes(ext)) return 'presentation'
+  if (DATA_ROUTED_EXTENSIONS.includes(ext)) return 'data'
   if (CODE_ROUTED_EXTENSIONS.includes(ext) || ARCHIVE_EXTENSIONS.includes(ext))
     return 'code'
   return 'text'
+}
+
+/** What the author's declaration in the upload dialog makes of a file, if anything. */
+export function declaredSourceType(
+  name: string,
+  asCode: boolean,
+  asData: boolean,
+): SourceType | null {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  if (asData && DATA_ELIGIBLE_EXTENSIONS.includes(ext)) return 'data'
+  if (asCode && CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(ext)) return 'code'
+  return null
+}
+
+/** What one file of a batch is sent with, by what the author chose for the batch. */
+export function uploadAs(
+  name: string,
+  role: MaterialRole,
+  taskType: AssignmentType | null,
+  asCode: boolean,
+  asData: boolean,
+): { sourceType: SourceType; role: MaterialRole; taskType: AssignmentType | null } {
+  const sourceType =
+    declaredSourceType(name, asCode, asData) ??
+    sourceTypeForExtension(name.split('.').pop()?.toLowerCase() ?? '')
+  // A task's file is never a task itself, and the students are to download it.
+  return sourceType === 'data'
+    ? { sourceType, role: 'educational', taskType: null }
+    : { sourceType, role, taskType }
+}
+
+/**
+ * A batch in the order it is sent: the data files after the rest. The server
+ * puts each file at the end of the section, and a data file belongs to the task
+ * before it — so it has to land after the task sent with it.
+ */
+export function dataFilesLast(files: readonly File[], asData: boolean): File[] {
+  const isData = (file: File) =>
+    uploadAs(file.name, 'educational', null, false, asData).sourceType === 'data'
+  return [...files.filter((f) => !isData(f)), ...files.filter(isData)]
 }
 
 /**
@@ -124,7 +174,11 @@ export const UPLOAD_DROPZONE_ACCEPT: Record<string, string[]> = {
   'audio/*': AUDIO_EXTENSIONS.map(dotted),
   // Code files mostly report text/* (or an empty MIME, matched by extension);
   // react-dropzone accepts a file when the extension matches ANY listed group.
-  'text/*': [...TEXT_FAMILY_EXTENSIONS.map(dotted), ...CODE_ROUTED_EXTENSIONS.map(dotted)],
+  'text/*': [
+    ...TEXT_FAMILY_EXTENSIONS,
+    ...CODE_ROUTED_EXTENSIONS,
+    ...DATA_ROUTED_EXTENSIONS,
+  ].map(dotted),
   'application/zip': ARCHIVE_EXTENSIONS.map(dotted),
   'application/json': ['.json', '.ipynb'],
 }

@@ -9,10 +9,12 @@ import { iso3Of } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
 import { TEST_THRESHOLD, testCostView } from '../reviewCost'
 import { useDraft } from '../hooks/useDraft'
+import { useRetry } from '../hooks/useOnRecovery'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useLanguage, useT, type Translate } from '../../i18n/LanguageContext'
 import { CostCard, UnitsShortPanel } from './billing/UnitsCost'
+import { Loading } from './Loading'
 
 type TestFormState = 'idle' | 'confirming' | 'submitting' | 'success' | 'error'
 
@@ -68,7 +70,7 @@ export function PortalTestForm({
   // The course's own language (ISO 639-3) off the tree root: the "course
   // language" option sends the code it names, as the file form does.
   courseLanguage?: string | null
-  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // Ids of the attempts no longer under review: the "sent" notice lives until
   // the attempt it announces is one of them.
   settledIds?: string[]
   onSubmitted: (submissionId: string) => void
@@ -97,6 +99,7 @@ export function PortalTestForm({
   const cost = testCostView(estimate.outcome, estimate.last)
   useUnitsWait(cost === 'panel' ? TEST_THRESHOLD : null, estimate.askAgain)
 
+  const tries = useRetry(loadError)
   useEffect(() => {
     let active = true
     setLoadError(false)
@@ -121,10 +124,11 @@ export function PortalTestForm({
     return () => {
       active = false
     }
-  }, [taskId, reloadKey, draft])
+  }, [taskId, reloadKey, draft, tries])
 
   // The language list — the same read, failing soft the same way, as the file
   // form's review-language field; the same default (``defaultReviewLanguage``).
+  const languageTries = useRetry(languages.length === 0)
   useEffect(() => {
     let active = true
     getPortalLanguages()
@@ -135,7 +139,7 @@ export function PortalTestForm({
     return () => {
       active = false
     }
-  }, [])
+  }, [languageTries])
 
   useEffect(() => {
     if (sentId !== null && settledIds.includes(sentId)) {
@@ -187,7 +191,7 @@ export function PortalTestForm({
         ...(responseLanguage ? { response_language: responseLanguage } : {}),
       })
       setState('success')
-      setMessage(t('portal.test.sent'))
+      setMessage(t('portal.submit.sent'))
       setTicked({})
       settleDraft(true)
       setSentId(res.submission_id)
@@ -239,10 +243,7 @@ export function PortalTestForm({
       <h3 className="font-display text-lg text-ink">{t('portal.test.title')}</h3>
 
       {structure === null && !loadError && (
-        <div data-absent className="flex items-center gap-2 text-ink-muted text-sm">
-          <Loader2 size={16} className="animate-spin" />
-          {t('portal.test.loading')}
-        </div>
+        <Loading words="portal.test.loading" />
       )}
       {loadError && (
         <div data-absent className="p-3 rounded-xl bg-coral-pale text-coral text-sm">

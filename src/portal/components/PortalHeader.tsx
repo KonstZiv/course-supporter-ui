@@ -7,6 +7,7 @@ import { portalApi } from '../api/portalClient'
 import type { PortalBillingOutlook } from '../types'
 import { docsUrl } from '../../components/site/siteLinks'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
+import { useRetry } from '../hooks/useOnRecovery'
 import { LanguageSwitcher } from './LanguageSwitcher'
 
 /** The portal's sections; the header marks the one a page belongs to. */
@@ -23,6 +24,7 @@ function usePaidBy(
   override?: PortalBillingOutlook['paid_by'] | null,
 ): PortalBillingOutlook['paid_by'] | null {
   const [paidBy, setPaidBy] = useState<PortalBillingOutlook['paid_by'] | null>(null)
+  const tries = useRetry(paidBy === null)
   useEffect(() => {
     if (override !== undefined) return
     let cancelled = false
@@ -37,7 +39,7 @@ function usePaidBy(
     return () => {
       cancelled = true
     }
-  }, [override])
+  }, [override, tries])
   return override !== undefined ? override : paidBy
 }
 

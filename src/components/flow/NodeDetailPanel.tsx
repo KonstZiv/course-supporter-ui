@@ -6,7 +6,7 @@ import { documentsApi } from '../../api/documents'
 import { ApiError } from '../../api/client'
 import { nodesApi } from '../../api/nodes'
 import { StatusBadge } from '../ui/StatusBadge'
-import { Chip } from '../testEditor/Chip'
+import { Chip, type Tone } from '../testEditor/Chip'
 import { testStateChips } from '../../utils/stateVocabulary'
 import { MaterialNameDialog } from './MaterialNameDialog'
 import { MaterialProgressDetail } from './MaterialProgressDetail'
@@ -16,8 +16,12 @@ import { ContactAdmin } from '../ui/ContactAdmin'
 import { DocumentStructureBlock } from './DocumentStructureBlock'
 import { UploadConfirmDialog } from '../ui/UploadConfirmDialog'
 import { ProjectBaseSection } from './ProjectBaseSection'
+import { NodeCriteriaBlock } from './NodeCriteriaBlock'
+import { criteriaSignature, useNodeCriteria } from '../../hooks/useNodeCriteria'
+import { criteriaMark, type CriteriaMark } from '../../utils/criteriaState'
 import { sourceTypeMeta } from '../../utils/sourceTypeIcon'
 import { documentLabel, documentSource } from '../../utils/documentLabel'
+import { asksPurpose, purposeKey } from '../../utils/materialPurpose'
 import { newTestPath, testEditorPath } from '../../utils/testAddress'
 import { criteriaEditorPath } from '../../utils/criteriaAddress'
 import { authoredRejectionMessage } from '../../utils/apiError'
@@ -35,8 +39,9 @@ import { pricePendingText } from '../../utils/priceEstimate'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import type { MessageKey, MessageValues } from '../../i18n/translate'
 import {
-  CODE_ELIGIBLE_TEXT_EXTENSIONS,
   sourceTypeForExtension,
+  uploadAs,
+  dataFilesLast,
   isVideoUrl,
   UPLOAD_DROPZONE_ACCEPT,
   UPLOAD_ACCEPT_ATTR,
@@ -54,6 +59,7 @@ import {
   AudioLines,
   File as FileIcon,
   ListChecks,
+  Database,
   Loader2,
   Link2,
   AlertCircle,
@@ -70,7 +76,7 @@ import type {
 } from '../../types/api'
 
 const iconMap: Record<string, typeof FileText> = {
-  FileText, Video, FileImage, Globe, AudioLines, ListChecks, File: FileIcon,
+  FileText, Video, FileImage, Globe, AudioLines, ListChecks, Database, File: FileIcon,
 }
 
 const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
@@ -78,6 +84,13 @@ const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
   short_task: 'panel.upload.taskType.shortTask.label',
   task: 'panel.upload.taskType.task.label',
   project: 'panel.upload.taskType.project.label',
+}
+
+/** The mark of a task's row for the state of its criteria. */
+const CRITERIA_MARKS: Record<CriteriaMark, { key: MessageKey; tone: Tone }> = {
+  composing: { key: 'panel.criteria.badge.composing', tone: 'navy' },
+  none: { key: 'panel.criteria.badge.none', tone: 'amber' },
+  outdated: { key: 'panel.criteria.badge.outdated', tone: 'neutral' },
 }
 
 /** Which way an arrow moves its material: one place up or down. */
@@ -104,6 +117,8 @@ interface NodeDetailPanelProps {
   // header can identify the node — NOT the Final's methodist title (often
   // empty/draft); the edit-view payload does not carry the node title.
   onOpenSummary?: (nodeId: string, nodeTitle: string) => void
+  /** Moves on when a section's description is saved. */
+  descriptionRevision?: number
 }
 
 /** The question before a material's processing is started again. */
@@ -118,7 +133,10 @@ function retryQuestion(
     : t('panel.flow.detail.retryQuestion', { name })
 }
 
-export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
+export function NodeDetailPanel({
+  onOpenSummary,
+  descriptionRevision = 0,
+}: NodeDetailPanelProps = {}) {
   const language = useLanguage()
   const t = useT()
   const tree = useCourseStore((s) => s.tree)
@@ -198,6 +216,19 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
 
   const node = tree && selectedNodeId ? findNode(tree, selectedNodeId) : null
 
+  // Read again only when the tree changes what the criteria depend on: it is
+  // re-read every few seconds while materials are processed.
+  const signature = useMemo(
+    () => (node ? criteriaSignature(node) : ''),
+    [node],
+  )
+  const criteria = useNodeCriteria(
+    node?.id ?? null,
+    signature,
+    descriptionRevision,
+  )
+  const criteriaTasks = criteria.view?.tasks ?? []
+
   const refresh = useCallback(async () => {
     if (!tree) return
     const fresh = await nodesApi.getDetail(tree.id)
@@ -234,6 +265,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
       role: MaterialRole,
       taskType: AssignmentType | null,
       asCode: boolean,
+      asData: boolean,
     ) => {
       if (!node) return
 
@@ -245,24 +277,18 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
       setPendingLink(null)
 
       if (filesToUpload.length > 0) {
-        const tasks: UploadTask[] = filesToUpload.map((file) => {
-          const ext = file.name.split('.').pop()?.toLowerCase() || ''
-          // Code axis (R6): the author's explicit «Це код» declaration overrides
-          // the text default for code-eligible files only.
-          const type =
-            asCode && CODE_ELIGIBLE_TEXT_EXTENSIONS.includes(ext)
-              ? 'code'
-              : sourceTypeForExtension(ext)
+        const tasks: UploadTask[] = dataFilesLast(filesToUpload, asData).map((file) => {
+          const sent = uploadAs(file.name, role, taskType, asCode, asData)
           return {
             label: file.name,
             send: (onProgress) =>
               documentsApi.upload(
                 node.id,
                 file,
-                type,
-                role,
+                sent.sourceType,
+                sent.role,
                 null,
-                taskType,
+                sent.taskType,
                 onProgress,
               ),
           }
@@ -406,12 +432,14 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
   // A re-read after the server has answered a change. A tree that could not be
   // read is the connection's trouble, which the service banner tells about.
   const reread = useCallback(async () => {
+    // The tree as it is at this moment: a change just saved is already in it.
+    const shown = useCourseStore.getState().tree
     try {
       await refresh()
     } catch {
-      staleTree.current = tree
+      staleTree.current = shown
     }
-  }, [refresh, tree])
+  }, [refresh])
 
   const handleMove = useCallback(
     async (mat: AuthoredDocumentSummary, place: number, step: Step) => {
@@ -482,7 +510,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
   if (!node) return null
 
   return (
-    <div className="w-[380px] bg-white border-l border-canvas-dark/40 flex flex-col h-full overflow-hidden">
+    <div className="w-[380px] bg-white border-l border-canvas-dark/40 flex flex-col h-full overflow-y-auto">
       {/* Header */}
       <div className="p-5 border-b border-canvas-dark/30 flex items-start justify-between">
         <div className="min-w-0 flex-1">
@@ -512,6 +540,15 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
           </button>
         </div>
       )}
+
+      <NodeCriteriaBlock
+        key={node.id}
+        nodeId={node.id}
+        view={criteria.view}
+        read={criteria.read}
+        expectComposing={criteria.expectComposing}
+        context={{ course: tree?.title ?? null, section: node.title ?? null }}
+      />
 
       {/* Upload zone */}
       <div className="p-4 border-b border-canvas-dark/30 space-y-2">
@@ -639,8 +676,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
         </div>
       )}
 
-      {/* Materials list */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
+      {/* Materials list. Its least height keeps it usable under what stands
+          above: on a short screen the whole panel scrolls instead. */}
+      <div className="flex-1 min-h-[16rem] overflow-y-auto p-4 space-y-2">
         {node.authored_documents.length === 0 ? (
           <p className="text-ink-muted text-sm text-center py-8">
             {t('panel.flow.detail.noDocuments')}
@@ -653,6 +691,8 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             // A test is written, never processed: no phase to show, nothing
             // to reprocess, and its role is fixed (decisions 13 and 19).
             const isTest = mat.source_type === 'test_object'
+            // A data file is handed out, never processed; always educational.
+            const isData = mat.source_type === 'data'
             const isTextTask =
               mat.task_type === 'short_task' ||
               mat.task_type === 'task' ||
@@ -662,7 +702,12 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             // not say (an older backend, an unread state).
             const testChips = isTest ? testStateChips(language, mat.test_state) : []
             const source = documentSource(mat)
-            const kindLine = source ? `${meta.label} · ${source}` : meta.label
+            const forWhat = purposeKey(mat.purpose, mat.task_type)
+            const purpose = forWhat ? t(forWhat) : null
+            // What it is for, then what it is; the same word is not said twice.
+            const kindLine = [purpose !== meta.label && purpose, meta.label, source]
+              .filter(Boolean)
+              .join(' · ')
             // A test written in the system already says «Тест» as its kind.
             const taskTypeLabel = mat.task_type
               ? t(TASK_TYPE_KEYS[mat.task_type])
@@ -672,6 +717,8 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             const liveJob = workItems.find(
               (j) => j.material_id === mat.id && j.job_state === 'processing',
             )
+            const task = criteriaTasks.find((c) => c.document_id === mat.id)
+            const mark = task ? criteriaMark(task) : null
             return (
               <div key={mat.id} className="space-y-1.5">
                 <div
@@ -702,7 +749,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                         {chip.label}
                       </Chip>
                     ))}
-                    {!isTest && (
+                    {!isTest && !isData && (
                       <button
                         onClick={() => handleToggleRole(mat)}
                         className={`
@@ -717,8 +764,13 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                         {isMethodological ? t('panel.flow.detail.roleMethodological') : t('panel.flow.detail.roleEducational')}
                       </button>
                     )}
-                    {taskTypeLabel && taskTypeLabel !== meta.label && (
+                    {taskTypeLabel && taskTypeLabel !== meta.label && taskTypeLabel !== purpose && (
                       <Chip tone="neutral">{taskTypeLabel}</Chip>
+                    )}
+                    {mark && (
+                      <Chip tone={CRITERIA_MARKS[mark].tone}>
+                        {t(CRITERIA_MARKS[mark].key)}
+                      </Chip>
                     )}
                     {isTest && (
                       <button
@@ -829,7 +881,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                       </button>
                     )
                   })}
-                  {!isTest && (mat.state === 'error' || mat.state === 'ready') && (
+                  {!isTest && !isData && (mat.state === 'error' || mat.state === 'ready') && (
                     <button
                       onClick={() => handleRetry(mat)}
                       disabled={pricingId === mat.id}
@@ -852,7 +904,11 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                   <button
                     onClick={() => setRenaming(mat)}
                     className="p-1.5 rounded-lg hover:bg-navy-pale transition-colors"
-                    title={t('panel.flow.detail.renameHint')}
+                    title={t(
+                      asksPurpose(mat)
+                        ? 'panel.flow.detail.namePurposeHint'
+                        : 'panel.flow.detail.renameHint',
+                    )}
                   >
                     <Pencil size={14} className="text-navy" />
                   </button>

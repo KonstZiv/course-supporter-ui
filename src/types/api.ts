@@ -8,6 +8,8 @@ export type SourceType =
   | 'audio'
   | 'code'
   | 'test_object'
+  // A file handed out with a task: nothing to read, nothing to reprocess.
+  | 'data'
 // The three states the server actually derives (backend ``MaterialState``:
 // PENDING > READY > ERROR — orm.py). ``raw`` / ``integrity_broken`` were phantom
 // UI-only values the wire never carries (deferred to Phase 2.x); narrowed
@@ -15,6 +17,17 @@ export type SourceType =
 export type DocumentState = 'pending' | 'ready' | 'error'
 export type MaterialRole = 'educational' | 'methodological'
 export type AssignmentType = 'test' | 'short_task' | 'task' | 'project'
+// What a material is for, in its author's word; students read it beside the
+// step (backend ``MaterialPurpose``).
+export type MaterialPurpose =
+  | 'lecture_video'
+  | 'short_test'
+  | 'slides'
+  | 'notes'
+  | 'lesson_test'
+  | 'homework'
+  | 'extra_homework'
+  | 'task_data'
 
 // Informational queue-wait hint on a successful intake (DD-3.3c-I-B). The UI
 // localizes the surrounding copy; this carries only the numbers.
@@ -133,6 +146,8 @@ export interface AuthoredDocumentSummary {
   // other document and for a test whose state could not be read. Optional: a
   // backend without the field reads as ``null``.
   test_state?: TestState | null
+  // Optional: an older backend does not send it, and then it cannot be set.
+  purpose?: MaterialPurpose | null
 }
 
 // A test's publication state on the author's tree (task Б2).
@@ -1371,6 +1386,70 @@ export interface CriteriaView {
   in_force?: CriteriaInForce | null
   contradictions?: string[]
   concepts?: string[]
+  // Composing by the author. All optional: a server that does not send a field
+  // yet reads as false or null.
+  /** The guide or the section's description changed since the list was composed. */
+  input_changed?: boolean | null
+  /** No list for the task's current text, and the previous one can be kept. */
+  previous_criteria?: boolean
+  /** Works reviewed by the list in force. */
+  reviewed_submissions?: number
+  /** The price of composing and its cap: no more is deducted. */
+  compose_price_units?: number | null
+  /** Whether composing is deducted from the author's package. */
+  charging_enabled?: boolean
+  /** Students cannot submit because there are no criteria. */
+  submissions_closed?: boolean
+  /** A new list is being composed while the one in force stays. */
+  composing_again?: boolean
+  /** Why the last composing of a new list failed; a code of CriteriaReasonCode. */
+  again_reason_code?: string | null
+  /** The guide is longer than what the Mentor reads. */
+  author_guide_cut?: boolean
+}
+
+// ── Criteria of a section (GET/POST /nodes/{id}/criteria) ──
+
+/** One task of the section or of its subsections. */
+export interface NodeCriteriaTask {
+  document_id: string
+  node_id?: string
+  title?: string
+  task_type?: AssignmentType
+  status: CriteriaStatus
+  reason_code?: CriteriaReasonCode | null
+  input_changed?: boolean | null
+  previous_criteria?: boolean
+  author_edit?: boolean
+  composing_again?: boolean
+  again_reason_code?: string | null
+  submissions_closed?: boolean
+  compose_price_units?: number | null
+}
+
+/** The tasks one press composes for, and the price of all of them. */
+export interface NodeCriteriaBatch {
+  count: number
+  price_units: number | null
+}
+
+export interface NodeCriteriaView {
+  tasks?: NodeCriteriaTask[]
+  missing?: NodeCriteriaBatch
+  changed?: NodeCriteriaBatch
+  /** Tasks still being composed. */
+  composing?: number
+  charging_enabled?: boolean
+  available_units?: number | null
+}
+
+/** Which tasks of a section a press composes for. */
+export type NodeCriteriaScope = 'missing' | 'changed'
+
+export interface NodeCriteriaComposeResponse {
+  queued: string[]
+  skipped: { document_id: string; reason: string }[]
+  price_units: number | null
 }
 
 /**

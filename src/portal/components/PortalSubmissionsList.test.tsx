@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
 import { portalApi } from '../api/portalClient'
 import type { PortalPresentation, PortalSubmissionListItem } from '../types'
@@ -88,7 +88,38 @@ describe('PortalSubmissionsList', () => {
     )
     fireEvent.click(screen.getByText('85/100 · зараховано'))
     await waitFor(() => expect(screen.getByText('Чудово.')).toBeInTheDocument())
-    expect(mockedSubmission).toHaveBeenCalledWith('b')
+    expect(mockedSubmission).toHaveBeenCalledWith('b', false)
+  })
+
+  // A test is passed, a work is accepted; a test without a pass mark is only done.
+  it.each<[string, string, number | null, boolean, string, string | null]>([
+    ['a test passed', 'test', 60, true, '85/100 · складено', null],
+    ['a test not passed', 'test', 90, false, '85/100 · не складено', null],
+    ['a test without a pass mark', 'test', null, true, '85/100', 'пройдено'],
+    ['homework passed', 'task', 70, true, '85/100 · зараховано', null],
+    ['homework not passed', 'task', 90, false, '85/100 · не зараховано', null],
+    ['a project passed', 'project', null, true, '85/100 · зараховано', null],
+  ])('%s: the list and the review say it', async (_, task_type, pass_threshold, passed, words, spoken) => {
+    const verdict = { passed, correctness: 'partially_correct' }
+    const attempt = row({ id: 'b', verdict })
+    mockedSubmissions.mockResolvedValue([attempt])
+    mockedSubmission.mockResolvedValue({
+      ...attempt,
+      review_markdown: 'Чудово.',
+      structure: null,
+      delta: null,
+      own_feedback: null,
+    })
+    render(
+      <PortalSubmissionsList taskId="t1" task={{ task_type, pass_threshold }} reloadKey={0} />,
+    )
+    fireEvent.click(await screen.findByText(words))
+    const review = (await screen.findByText('Чудово.')).closest('li')!.lastElementChild!
+    expect(review).toHaveTextContent(/^85\/100/)
+    const word = words.split(' · ')[1]
+    if (word) expect(within(review as HTMLElement).getByText(word)).not.toHaveClass('sr-only')
+    expect(screen.queryAllByText('пройдено', { selector: '.sr-only' })).toHaveLength(spoken ? 2 : 0)
+    if (spoken) expect(document.body).not.toHaveTextContent(/складено|зараховано/)
   })
 
   it('expands an error row → curated phrase, NO detail fetch', async () => {

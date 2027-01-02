@@ -5,6 +5,7 @@ import {
   criteriaNotReady,
   portalApi,
   PortalApiError,
+  priceChanged,
   refusedFiles,
   unitsShortfall,
 } from '../api/portalClient'
@@ -23,8 +24,10 @@ import { getSubmissionPolicy, policyFor } from '../submissionPolicy'
 import { submitErrorMessage } from '../submissionCodes'
 import { formatCount, noteLength, STUDENT_NOTE_MAX_CHARS } from '../studentNote'
 import { costView, type CostView } from '../reviewCost'
+import { priceGrew } from '../unitsTexts'
 import { UnreadableFiles, workOf } from '../work'
 import { useDraft } from '../hooks/useDraft'
+import { useRetry } from '../hooks/useOnRecovery'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useWork } from '../hooks/useWork'
@@ -51,7 +54,9 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error' | '
 // review of this task costs — on opening, and for every file chosen — and
 // says it (``reviewCost``). When the units are short, a panel stands in place
 // of the button, the file stays chosen, and the form looks at the units until
-// they are enough. While charging is off, nothing of it shows.
+// they are enough. While charging is off, nothing of it shows. The price on screen
+// goes with the work, and the server takes no more: grown since, it is a refusal
+// (409), the form says the new one, and the work stays chosen.
 //
 // Homework is one or several files, a project one archive (``WorkFiles``); the
 // price is asked for exactly what would be sent (``useWork``). Before sending the
@@ -88,7 +93,7 @@ export function PortalSubmitForm({
   // KD18 P5: the active base descriptor for a project task (null for a
   // non-project task or a base-less project). Drives the auto-echo + D5 gating.
   base?: PortalTaskBase | null
-  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // Ids of the attempts no longer under review: the "sent" notice lives until
   // the attempt it announces is one of them — see the effect below. Undefined —
   // the list has not come yet.
   settledIds?: string[]
@@ -157,7 +162,13 @@ export function PortalSubmitForm({
     if (!closed && state === 'closed') setState('idle')
   }
   const estimate = useReviewEstimate(taskId, doors.inPlace ? undefined : work, responseLanguage)
-  const { refresh: askPrice } = estimate
+  const { refresh: askPrice, retry: askPriceOwed, shown } = estimate
+  // The price the server refused as out of date, and the work it was the price of.
+  const [outdated, setOutdated] = useState<{
+    price: number
+    work: typeof work
+    language: string | null
+  } | null>(null)
   // Files that cannot be sent have no price.
   const cost: CostView = unfit
     ? { kind: 'nothing' }
@@ -182,6 +193,7 @@ export function PortalSubmitForm({
 
   // The list is a server-side constant, so one fetch per SPA session (the
   // singleton) covers every task the student opens.
+  const tries = useRetry(languages.length === 0 || policy === null)
   useEffect(() => {
     let active = true
     getPortalLanguages()
@@ -194,7 +206,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [])
+  }, [tries])
 
   // What the door accepts, for THIS assignment kind (step Д, DD-SP-V). Fails
   // soft exactly like the language list above: a policy that does not arrive
@@ -211,7 +223,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [taskType])
+  }, [taskType, tries])
 
   // D5 gating: a project task whose base EXISTS but is not READY blocks submit
   // (the base is not usable yet). base === null (no base attached) is a DISTINCT
@@ -230,6 +242,7 @@ export function PortalSubmitForm({
     setState(next)
     setMessage(words)
     setRefused(about)
+    setOutdated(null)
   }
 
   const handleFiles = (next: File[]) => {
@@ -239,7 +252,7 @@ export function PortalSubmitForm({
     setSentId(null)
   }
 
-  // The notice "Рішення надіслано — очікує перевірки" is true while the attempt
+  // The notice that the work is sent and its review awaited is true while the attempt
   // is under review, and on a phone it is all the student sees of it: the list
   // is below the screen. Once the list has news of the attempt, a word frozen at
   // the instant of sending would stand beside a finished review.
@@ -253,15 +266,17 @@ export function PortalSubmitForm({
   }, [sentId, settledIds, isTest])
 
   // While a work is under review the most it may cost is set aside; its result
-  // gives back what was not spent, and the units said here are out of date. (Of a
-  // test answered with a file the list says only that the attempt is there.)
+  // gives back what was not spent, and the units said here are out of date. Any other
+  // list is the time to ask for a price that could not be had. (A test answered with a
+  // file asks for its price again with the next file.)
   const settledBefore = useRef(settledIds)
   useEffect(() => {
     const before = settledBefore.current
     settledBefore.current = settledIds
-    if (isTest || !before) return
-    if (settledIds?.some((id) => !before.includes(id))) askPrice()
-  }, [settledIds, isTest, askPrice])
+    if (isTest || !settledIds) return
+    if (before && settledIds.some((id) => !before.includes(id))) askPrice()
+    else askPriceOwed()
+  }, [settledIds, isTest, askPrice, askPriceOwed])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -285,6 +300,7 @@ export function PortalSubmitForm({
     const fd = new FormData()
     if (responseLanguage) fd.append('response_language', responseLanguage)
     if (note.trim()) fd.append('student_note', note.trim())
+    if (shown !== null) fd.append('shown_price_units', String(shown))
     // Auto-echo the base snapshot_hash from the descriptor (KD18 P5) — sent ONLY
     // when a READY base is attached (snapshot_hash is null otherwise). The
     // student never sees or types it; base === null → no echo (all-new delta).
@@ -332,6 +348,11 @@ export function PortalSubmitForm({
       }
       if (criteriaNotReady(err)) say('closed')
       else say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
+      const changed = priceChanged(err)
+      if (changed !== null) {
+        if (shown !== null) setOutdated({ price: shown, work, language: responseLanguage })
+        estimate.repriced(changed)
+      }
       onNotSent?.()
     }
   }
@@ -353,6 +374,16 @@ export function PortalSubmitForm({
       : t('portal.submit.courseLanguageNamed', {
           name: courseLanguageName.name_native || courseLanguageName.name_en,
         })
+
+  // The new price is said once it is on screen; while it is asked for, nothing is.
+  // The price of another language, chosen while the work was on its way, is no change.
+  let words = message
+  if (outdated?.work === work && outdated?.language === responseLanguage) {
+    if (estimate.outcome.status === 'pending') words = ''
+    else if (shown !== null && shown > outdated.price) {
+      words = priceGrew(uiLanguage, outdated.price, shown)
+    }
+  }
 
   const tone =
     state === 'success'
@@ -407,6 +438,7 @@ export function PortalSubmitForm({
           onChange={(e) => {
             setChosenLanguage(e.target.value)
             draft.keep({ language: e.target.value })
+            if (outdated !== null) say('idle')
           }}
           className={clsx('input', !isTest && 'xl:px-2.5')}
         >
@@ -458,7 +490,7 @@ export function PortalSubmitForm({
       </div>
       <div aria-live="polite" className="empty:hidden">
         {cost.kind === 'line' && <p className="text-sm text-ink-light">{cost.text}</p>}
-        {cost.kind === 'refusal' && cost.text !== message && (
+        {cost.kind === 'refusal' && cost.text !== words && (
           <div className="flex items-start gap-2 p-3 rounded-xl text-sm bg-coral-pale text-coral">
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
             <div className="min-w-0">
@@ -478,15 +510,15 @@ export function PortalSubmitForm({
             {t('portal.work.notYet')}
           </p>
         )}
-        {message && (
+        {words && (
           <div
             ref={isTest ? undefined : reveal}
             className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}
           >
             <Icon size={16} className="shrink-0 mt-0.5" />
             <div className="min-w-0">
-              {message}
-              <RefusedFiles files={refused} said={message} />
+              {words}
+              <RefusedFiles files={refused} said={words} />
             </div>
           </div>
         )}

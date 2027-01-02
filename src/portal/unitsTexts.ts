@@ -55,6 +55,14 @@ export function pricedShort(
   })
 }
 
+/** The price has grown between the form and the server; the work is not taken. */
+export function priceGrew(language: Language, shown: number, price: number): string {
+  return translate(language, 'portal.units.priceChanged', {
+    shown: formatNumber(language, shown),
+    price: formatNumber(language, price),
+  })
+}
+
 // ── "Мої курси" and "Юніти" ───────────────────────────────────────────
 
 /** "Юніти", under what is available. */

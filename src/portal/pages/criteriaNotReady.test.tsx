@@ -51,7 +51,8 @@ const WORDS = {
   uk: 'Автор ще готує перевірку цього завдання. Виконувати його вже можна, а здати роботу — трохи згодом. Зазирніть, будь ласка, пізніше.',
   en: 'The author is still preparing the review for this assignment. You can already work on it; submitting will open a little later. Please check back.',
 }
-const SENT = 'Рішення надіслано — очікує перевірки.'
+const SENT =
+  'Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити.'
 const shut = () => new PortalApiError(409, 'x', { detail: { code: 'criteria_not_ready', details: {} } })
 
 const ATTEMPT: PortalSubmissionListItem = {

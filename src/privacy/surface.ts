@@ -25,8 +25,10 @@ export const STORAGE_KEYS = {
   /**
    * Portal, `sessionStorage`: where the student was on the course and lesson
    * pages — by the entry of the tab's history, pixels scrolled, the slide, the
-   * part of a task open and the id of the attempt shown; and the ids of the
-   * sections unfolded or folded. Never sent; gone with the tab and the session.
+   * part of a task open and the id of the attempt shown; the ids of the sections
+   * unfolded or folded; and, by the id of the material, the second a video or a
+   * recording was left at, with the student's identifier, so that no one else is
+   * taken there. Never sent; gone with the tab and the session.
    */
   portalPlaces: 'cs_portal_places',
   /**
