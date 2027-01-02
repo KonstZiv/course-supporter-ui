@@ -1,6 +1,13 @@
 import type { Lesson } from './lessons'
 import { kindOf } from './purpose'
-import type { PortalAttemptResult, PortalMaterialItem, PortalSubmissionOverlay } from './types'
+import { isReviewed, isUnderReview } from './presentationPhrases'
+import { isNotCounted } from '../utils/materialPurpose'
+import type {
+  PortalAttemptResult,
+  PortalMaterialItem,
+  PortalSubmissionListItem,
+  PortalSubmissionOverlay,
+} from './types'
 
 // What of a lesson is done. The one place that decides it: the counter, the
 // circles and the marks of the steps all ask here.
@@ -19,9 +26,31 @@ export function isDone(item: PortalMaterialItem): boolean {
   return item.kind === 'task' ? passedResult(item.overlay) !== null : item.opened === true
 }
 
-const NOT_COUNTED = ['extra_homework', 'task_data']
+/**
+ * What the list of attempts, the newest first, tells and the course read before it
+ * does not have: an outcome of the newest attempt, or a score above the best. Each
+ * is named by the attempt and its state: a review that broke, or was held for
+ * units, may start over, and the attempt has another outcome then.
+ */
+export function newsOf(
+  attempts: PortalSubmissionListItem[],
+  overlay: PortalSubmissionOverlay | null,
+): string[] {
+  const { presentation, last, best } = overlay ?? {}
+  return attempts
+    .filter(({ presentation: { state }, score, verdict }, i) => {
+      if (isUnderReview(state)) return false
+      if (isReviewed(state) && (score ?? -1) > (best?.score ?? -1)) return true
+      const known =
+        state === presentation?.state &&
+        score === (last?.score ?? null) &&
+        verdict?.passed === last?.verdict?.passed
+      return i === 0 && !known
+    })
+    .map(({ id, presentation: { state } }) => `${id} ${state}`)
+}
 
-const isCounted = (item: PortalMaterialItem) => !NOT_COUNTED.includes(item.purpose ?? '')
+const isCounted = (item: PortalMaterialItem) => !isNotCounted(item.purpose ?? '')
 
 // Of several projects in a lesson the student does one.
 const isChoice = (item: PortalMaterialItem) => kindOf(item) === 'project' && isCounted(item)
@@ -48,10 +77,13 @@ export function progressOf({ steps }: Lesson): Progress | null {
   return { done, total, partial: total < items.length }
 }
 
+// One that was not taken for review leaves the student where they were.
+const NOT_TAKEN: string[] = ['not_opened', 'not_an_attempt']
+
+const isSubmitted = ({ overlay }: PortalMaterialItem) =>
+  !!overlay?.presentation && (!!overlay.best || !NOT_TAKEN.includes(overlay.presentation.state))
+
 /** Whether another project of the lesson is submitted, so that this one is not owed. */
 export function isSpared({ steps }: Lesson, item: PortalMaterialItem): boolean {
-  return (
-    isChoice(item) &&
-    steps.some(({ item: other }) => isChoice(other) && !!other.overlay?.presentation)
-  )
+  return isChoice(item) && steps.some(({ item: other }) => isChoice(other) && isSubmitted(other))
 }

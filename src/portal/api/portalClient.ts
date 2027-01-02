@@ -52,6 +52,7 @@ import type {
   PortalTestSubmitRequest,
   PortalTouchRequest,
   PortalUnitsShortfall,
+  PortalPriceChanged,
   RecoveryEmailRequest,
   RecoveryEmailResponse,
   RemarkComment,
@@ -131,11 +132,16 @@ export function doorRefusal(err: unknown): PortalDoorRefusal | null {
 }
 
 // The files a door's refusal is about: left closed, or with a name that is not
-// taken. Empty when it named none.
+// taken. Empty when it named none; what is not a file as it is known here is left
+// out, for the page shows the name and looks the reason up.
 export function refusedFiles(err: unknown): PortalNotOpened[] {
   if (!(err instanceof PortalApiError)) return []
   const { detail } = (err.body ?? {}) as { detail?: { not_opened?: unknown } | null }
-  return Array.isArray(detail?.not_opened) ? (detail.not_opened as PortalNotOpened[]) : []
+  if (!Array.isArray(detail?.not_opened)) return []
+  return (detail.not_opened as (Partial<PortalNotOpened> | null)[]).filter(
+    (file): file is PortalNotOpened =>
+      typeof file?.path === 'string' && typeof file.reason === 'string',
+  )
 }
 
 export interface ReplyRefusal {
@@ -490,6 +496,9 @@ export function billingReason(err: unknown): string | null {
 // The code of a submission refused for want of units.
 export const INSUFFICIENT_UNITS = 'insufficient_units'
 
+// The code of a submission refused because its price is above the one shown.
+const PRICE_CHANGED = 'price_changed'
+
 const isCount = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v)
 
@@ -509,4 +518,15 @@ export function unitsShortfall(err: unknown): PortalUnitsShortfall | null {
     return null
   }
   return { price_units, available_units, missing_units }
+}
+
+// The numbers of a 409 ``price_changed`` refusal, or null for any other failure.
+export function priceChanged(err: unknown): PortalPriceChanged | null {
+  if (!(err instanceof PortalApiError) || doorRefusal(err)?.code !== PRICE_CHANGED) return null
+  const { details } = (err.body as { detail: { details?: unknown } }).detail
+  const { price_units, available_units } = (details ?? {}) as Record<string, unknown>
+  return {
+    price_units: isCount(price_units) ? price_units : null,
+    available_units: isCount(available_units) ? available_units : null,
+  }
 }

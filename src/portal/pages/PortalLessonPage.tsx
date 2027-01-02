@@ -11,6 +11,7 @@ import { LessonStepList } from '../components/LessonStepList'
 import { LessonStepsOverlay } from '../components/LessonStepsOverlay'
 import { PortalHeader } from '../components/PortalHeader'
 import { rereadCourse, useCourseTree } from '../hooks/useCourseTree'
+import { useFullScreen } from '../hooks/useFullScreen'
 import { usePlace } from '../hooks/usePlace'
 import {
   explainsSteps,
@@ -108,6 +109,7 @@ export function PortalLessonPage() {
   const t = useT()
   const { tree, error } = useCourseTree(rootId)
   const { visit, returned, slide, keepSlide, view, keepView } = usePlace()
+  const full = useFullScreen()
 
   // The author may take a material away while its student is sending the work.
   // The tree read again no longer has it; the step stays, with the word that
@@ -131,6 +133,14 @@ export function PortalLessonPage() {
     if (marked.current.has(id)) return
     marked.current.add(id)
     rereadCourse(rootId, true)
+  }
+  // Once for each outcome as well; a course that did not come is asked for again
+  // with the next list of attempts.
+  const handleNews = (news: string[]) => {
+    const untold = news.filter((outcome) => !marked.current.has(outcome))
+    if (untold.length === 0) return
+    untold.forEach((outcome) => marked.current.add(outcome))
+    rereadCourse(rootId, true, () => untold.forEach((outcome) => marked.current.delete(outcome)))
   }
 
   const lesson = open?.lesson ?? (tree && findLesson(tree, nodeId))
@@ -216,6 +226,8 @@ export function PortalLessonPage() {
                 item={open.step.item}
                 number={open.step.number}
                 total={open.lesson.steps.length}
+                lesson={open.lesson.title}
+                full={full}
                 explainsSteps={explainsSteps(open.course, open.lesson, open.step)}
                 stepsOverlay={
                   open.lesson.steps.length > 1 && (
@@ -233,6 +245,7 @@ export function PortalLessonPage() {
                 view={view}
                 onView={keepView}
                 onOpened={() => handleOpened(open.step.item.id)}
+                onNews={handleNews}
                 onSubmitted={() => rereadCourse(rootId)}
               />
               <StepNavigation

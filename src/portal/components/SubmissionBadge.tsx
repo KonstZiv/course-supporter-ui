@@ -4,6 +4,8 @@ import type { PortalSubmissionOverlay } from '../types'
 import { isReviewed, presentationLabel, stateTone } from '../presentationPhrases'
 import { passedResult } from '../progress'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
+import type { Judged } from '../verdict'
+import { Score } from './Score'
 
 // Read-only submission overlay badge for a task node (Phase 6 / T4b; c2 +
 // c3b "error"). Two tiers, and they answer different questions (step Г2 §2.3):
@@ -20,24 +22,22 @@ import { useLanguage, useT } from '../../i18n/LanguageContext'
 // earned so far" are both true and neither replaces the other.
 export function SubmissionBadge({
   overlay,
-  passedWord,
+  task,
 }: {
   overlay: PortalSubmissionOverlay
-  /** Another word for "passed"; empty — the score and the tick alone. */
-  passedWord?: string
+  task?: Judged
 }) {
   const language = useLanguage()
   const t = useT()
   const base = 'text-xs px-2 py-0.5 rounded-full'
   const passed = passedResult(overlay)
   const { score = null } = passed ?? overlay.best ?? {}
-  const words = passed ? (passedWord ?? t('portal.verdict.passed')) : t('portal.verdict.notPassed')
   let result: ReactNode = null
   if (passed || score !== null) {
     result = (
       <>
         {passed && <Check size={14} className="mr-1 inline align-[-0.15em]" aria-hidden />}
-        {[score !== null && `${score}/100`, words].filter(Boolean).join(' · ')}
+        <Score task={task} score={score} passed={passed !== null} />
       </>
     )
   }

@@ -267,6 +267,7 @@ describe('homework', () => {
 
     it('refused: what is written meanwhile stands, the rest of it is back', async () => {
       const answer = await sentAndBack()
+      await screen.findByRole('option', { name: 'English' })
       fireEvent.change(language(), { target: { value: 'eng' } })
       await answer('refused')
       await load()

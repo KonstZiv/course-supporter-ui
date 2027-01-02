@@ -7,6 +7,7 @@ import {
   Video,
   Music,
   Image,
+  File as FileIcon,
   FileText,
   FileCode,
   Globe,
@@ -25,6 +26,7 @@ const ICON_BY_SOURCE: Record<PortalSourceType, LucideIcon> = {
   text: FileText,
   web: Globe,
   code: FileCode,
+  data: FileIcon,
 }
 
 function iconFor(sourceType: string): LucideIcon {

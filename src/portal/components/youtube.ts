@@ -54,3 +54,40 @@ export function youtubeEmbedUrl(raw: string): string | null {
   const base = `https://www.youtube-nocookie.com/embed/${id}`
   return start !== null ? `${base}?start=${start}` : base
 }
+
+/**
+ * The address of the player the student has started: it plays at once, speaks to
+ * this page (``enablejsapi``, ``origin``) and offers no videos of others at the
+ * end (``rel``). ``from`` — the second the student stopped at; without one it
+ * starts where the author's link says.
+ */
+export function playerAddress(embedUrl: string, from: number | null): string {
+  const url = new URL(embedUrl)
+  url.searchParams.set('autoplay', '1')
+  url.searchParams.set('rel', '0')
+  url.searchParams.set('enablejsapi', '1')
+  url.searchParams.set('origin', window.location.origin)
+  if (from !== null) url.searchParams.set('start', String(Math.floor(from)))
+  return url.toString()
+}
+
+/** What a page says to the player to be told of its state: the word of YouTube's own script. */
+export const LISTENING = JSON.stringify({ event: 'listening', id: 1, channel: 'widget' })
+
+const PAUSED = 2
+
+/** What a message of the player says of the video: only what it does say, and only numbers. */
+export function readPlayer(data: unknown): { seconds?: number; length?: number; paused: boolean } {
+  let info: Record<string, unknown> | null | undefined
+  try {
+    info = (JSON.parse(String(data)) as { info?: typeof info } | null)?.info
+  } catch {
+    // Not a message of the player's state.
+  }
+  const number = (value: unknown) => (typeof value === 'number' ? value : undefined)
+  return {
+    seconds: number(info?.currentTime),
+    length: number(info?.duration),
+    paused: info?.playerState === PAUSED,
+  }
+}

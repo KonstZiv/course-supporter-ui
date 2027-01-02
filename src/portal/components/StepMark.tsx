@@ -24,14 +24,7 @@ export function StepMark({
   if (item.kind === 'task') {
     if (item.overlay === null) return null
     if (item.overlay.presentation === null && isSpared(lesson, item)) return null
-    // A test its author set no pass mark for has nothing to pass: the score alone.
-    const testWord = item.pass_threshold === null ? '' : t('portal.lesson.testPassed')
-    return (
-      <SubmissionBadge
-        overlay={item.overlay}
-        passedWord={item.task_type === 'test' ? testWord : undefined}
-      />
-    )
+    return <SubmissionBadge overlay={item.overlay} task={item} />
   }
   if (!isDone(item)) return null
   return (

@@ -21,6 +21,7 @@ import { criteriaSignature, useNodeCriteria } from '../../hooks/useNodeCriteria'
 import { criteriaMark, type CriteriaMark } from '../../utils/criteriaState'
 import { sourceTypeMeta } from '../../utils/sourceTypeIcon'
 import { documentLabel, documentSource } from '../../utils/documentLabel'
+import { asksPurpose, purposeKey } from '../../utils/materialPurpose'
 import { newTestPath, testEditorPath } from '../../utils/testAddress'
 import { criteriaEditorPath } from '../../utils/criteriaAddress'
 import { authoredRejectionMessage } from '../../utils/apiError'
@@ -57,6 +58,7 @@ import {
   AudioLines,
   File as FileIcon,
   ListChecks,
+  Database,
   Loader2,
   Link2,
   AlertCircle,
@@ -73,7 +75,7 @@ import type {
 } from '../../types/api'
 
 const iconMap: Record<string, typeof FileText> = {
-  FileText, Video, FileImage, Globe, AudioLines, ListChecks, File: FileIcon,
+  FileText, Video, FileImage, Globe, AudioLines, ListChecks, Database, File: FileIcon,
 }
 
 const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
@@ -434,12 +436,14 @@ export function NodeDetailPanel({
   // A re-read after the server has answered a change. A tree that could not be
   // read is the connection's trouble, which the service banner tells about.
   const reread = useCallback(async () => {
+    // The tree as it is at this moment: a change just saved is already in it.
+    const shown = useCourseStore.getState().tree
     try {
       await refresh()
     } catch {
-      staleTree.current = tree
+      staleTree.current = shown
     }
-  }, [refresh, tree])
+  }, [refresh])
 
   const handleMove = useCallback(
     async (mat: AuthoredDocumentSummary, place: number, step: Step) => {
@@ -691,6 +695,8 @@ export function NodeDetailPanel({
             // A test is written, never processed: no phase to show, nothing
             // to reprocess, and its role is fixed (decisions 13 and 19).
             const isTest = mat.source_type === 'test_object'
+            // A data file is handed out, never processed; always educational.
+            const isData = mat.source_type === 'data'
             const isTextTask =
               mat.task_type === 'short_task' ||
               mat.task_type === 'task' ||
@@ -700,7 +706,12 @@ export function NodeDetailPanel({
             // not say (an older backend, an unread state).
             const testChips = isTest ? testStateChips(language, mat.test_state) : []
             const source = documentSource(mat)
-            const kindLine = source ? `${meta.label} · ${source}` : meta.label
+            const forWhat = purposeKey(mat.purpose, mat.task_type)
+            const purpose = forWhat ? t(forWhat) : null
+            // What it is for, then what it is; the same word is not said twice.
+            const kindLine = [purpose !== meta.label && purpose, meta.label, source]
+              .filter(Boolean)
+              .join(' · ')
             // A test written in the system already says «Тест» as its kind.
             const taskTypeLabel = mat.task_type
               ? t(TASK_TYPE_KEYS[mat.task_type])
@@ -742,7 +753,7 @@ export function NodeDetailPanel({
                         {chip.label}
                       </Chip>
                     ))}
-                    {!isTest && (
+                    {!isTest && !isData && (
                       <button
                         onClick={() => handleToggleRole(mat)}
                         className={`
@@ -757,7 +768,7 @@ export function NodeDetailPanel({
                         {isMethodological ? t('panel.flow.detail.roleMethodological') : t('panel.flow.detail.roleEducational')}
                       </button>
                     )}
-                    {taskTypeLabel && taskTypeLabel !== meta.label && (
+                    {taskTypeLabel && taskTypeLabel !== meta.label && taskTypeLabel !== purpose && (
                       <Chip tone="neutral">{taskTypeLabel}</Chip>
                     )}
                     {mark && (
@@ -874,7 +885,7 @@ export function NodeDetailPanel({
                       </button>
                     )
                   })}
-                  {!isTest && (mat.state === 'error' || mat.state === 'ready') && (
+                  {!isTest && !isData && (mat.state === 'error' || mat.state === 'ready') && (
                     <button
                       onClick={() => handleRetry(mat)}
                       disabled={pricingId === mat.id}
@@ -897,7 +908,11 @@ export function NodeDetailPanel({
                   <button
                     onClick={() => setRenaming(mat)}
                     className="p-1.5 rounded-lg hover:bg-navy-pale transition-colors"
-                    title={t('panel.flow.detail.renameHint')}
+                    title={t(
+                      asksPurpose(mat)
+                        ? 'panel.flow.detail.namePurposeHint'
+                        : 'panel.flow.detail.renameHint',
+                    )}
                   >
                     <Pencil size={14} className="text-navy" />
                   </button>

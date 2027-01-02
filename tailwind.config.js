@@ -1,3 +1,5 @@
+import plugin from 'tailwindcss/plugin'
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
@@ -54,5 +56,10 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // A phone on its side: hardly any height to give away.
+    plugin(({ addVariant }) =>
+      addVariant('lying', '@media (orientation: landscape) and (max-height: 500px)'),
+    ),
+  ],
 }

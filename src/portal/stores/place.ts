@@ -1,8 +1,8 @@
 import { STORAGE_KEYS } from '../../privacy/surface'
 
 // Where the student was: the place in the text, the slide and the part of a task
-// of every entry of this tab's history, and the sections of a course they
-// unfolded or folded. It lives in the tab's own storage — a reload and a tab the
+// of every entry of this tab's history, how far they have watched each video, and
+// the sections of a course they unfolded or folded. It lives in the tab's own storage — a reload and a tab the
 // phone threw away keep it, another tab and the server never see it — and goes
 // with the session (`stores/session.ts`). Where the browser keeps nothing, or
 // what is kept cannot be read, there is simply no place to come back to.
@@ -35,6 +35,12 @@ interface Kept {
   places: Record<string, Partial<Place> | undefined>
   /** Ids of the sections that stand otherwise than a course page shows them at first. */
   switched: string[]
+  /**
+   * Seconds watched, by the id of the material. Of this student only: a material
+   * is the same for everyone, unlike an entry of the history, and another may
+   * have signed in from another tab.
+   */
+  watched?: { student: string; seconds: Record<string, unknown> }
 }
 
 function read(): Kept {
@@ -43,6 +49,7 @@ function read(): Kept {
     return {
       places: { ...kept?.places },
       switched: Array.isArray(kept?.switched) ? kept.switched : [],
+      watched: kept?.watched,
     }
   } catch {
     return { places: {}, switched: [] }
@@ -71,6 +78,23 @@ export function placeOf(entry: string): Place | null {
 export function keepPlace(entry: string, place: Place): void {
   const kept = read()
   write({ ...kept, places: { ...kept.places, [entry]: place } })
+}
+
+/** The second of a video or a recording the student stopped at; null — none is kept. */
+export function watchedTo(student: string | null, materialId: string): number | null {
+  const { watched } = read()
+  const seconds = watched?.student === student ? watched?.seconds?.[materialId] : null
+  return typeof seconds === 'number' && seconds > 0 ? seconds : null
+}
+
+/** Null — the next time it starts as if it had never been opened. */
+export function keepWatched(student: string, materialId: string, seconds: number | null): void {
+  const kept = read()
+  const others = kept.watched?.student === student ? kept.watched.seconds : {}
+  write({
+    ...kept,
+    watched: { student, seconds: { ...others, [materialId]: seconds ?? undefined } },
+  })
 }
 
 export function isSwitched(sectionId: string): boolean {
