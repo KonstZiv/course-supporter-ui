@@ -73,6 +73,16 @@ function PartTabs({
   )
 }
 
+/**
+ * Brings the focus to a part the page has just opened. It was not the keyboard, and the
+ * outline of the whole part would say nothing: there is none until the focus is back.
+ */
+function bringFocus(panel: HTMLElement): void {
+  panel.dataset.brought = ''
+  panel.addEventListener('blur', () => delete panel.dataset.brought, { once: true })
+  panel.focus({ preventScroll: true })
+}
+
 const BETWEEN = 'btn mt-5 border border-canvas-dark bg-white text-ink hover:bg-canvas-dark/50'
 
 /**
@@ -138,7 +148,7 @@ export function TaskWork({
       flushSync(() => setView((v) => ({ part, attempt: attempt ?? v.attempt })))
       const panel = document.getElementById(`${id}-${part}`)
       if (panel === null) return
-      panel.focus({ preventScroll: true })
+      bringFocus(panel)
       const { top } = panel.getBoundingClientRect()
       if (top < 0 || top > window.innerHeight / 2) panel.scrollIntoView({ block: 'start' })
     },
@@ -150,7 +160,7 @@ export function TaskWork({
     const panel = document.getElementById(`${id}-submit`)
     if (!panel?.hidden) return
     flushSync(() => setView((v) => ({ ...v, part: 'submit' })))
-    panel.focus({ preventScroll: true })
+    bringFocus(panel)
     // Its other words bring themselves into view.
     reveal(panel.querySelector<HTMLElement>('[data-short]'))
   }
@@ -235,7 +245,12 @@ export function TaskWork({
     )
   }
 
-  const scrollMargin = 'max-lg:scroll-mt-20 lg:scroll-mt-6'
+  // The outline is drawn inside, for outside it would lie over what is above; on a phone,
+  // where Tab leads to it, beside the text and not over its first letters.
+  const everyPanel = clsx(
+    'max-lg:-mx-2 max-lg:scroll-mt-20 max-lg:px-2 lg:scroll-mt-6',
+    'outline-offset-[-3px] data-[brought]:outline-none',
+  )
   return (
     <article
       className="max-lg:flex max-lg:flex-col lg:max-xl:rounded-2xl lg:max-xl:border
@@ -251,7 +266,7 @@ export function TaskWork({
             id={id}
           />
         )}
-        <section {...panel('remarks')} className={scrollMargin}>
+        <section {...panel('remarks')} className={everyPanel}>
           {!phone && (
             <button type="button" onClick={() => goTo('task')} className={BETWEEN}>
               {t('portal.work.showTask')}
@@ -259,7 +274,7 @@ export function TaskWork({
           )}
           <div className="mt-5">{result}</div>
         </section>
-        <section {...panel('task')} className={scrollMargin}>
+        <section {...panel('task')} className={everyPanel}>
           {!phone && attempted && (
             <button type="button" onClick={() => goTo('remarks')} className={BETWEEN}>
               {t('portal.work.remarks')}
@@ -274,7 +289,7 @@ export function TaskWork({
           'mt-6 space-y-8 lg:max-xl:border-t lg:max-xl:border-canvas-dark lg:max-xl:pt-5',
           'xl:sticky xl:top-6 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:mt-0 xl:max-h-[calc(100dvh-3rem)]',
           'xl:overflow-y-auto xl:rounded-2xl xl:border-2 xl:border-navy xl:bg-white xl:p-[1.125rem]',
-          scrollMargin,
+          everyPanel,
         )}
       >
         {item.task_type === 'project' && item.base && (
