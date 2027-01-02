@@ -345,6 +345,25 @@ describe('the price has grown', () => {
     expect(named()).toEqual(['115', '300'])
   })
 
+  it('nor is the price of another file, chosen for a test meanwhile', async () => {
+    const door = deferred<never>()
+    submitTask.mockReturnValueOnce(door.promise)
+    await openForm({ attempted: undefined })
+    const field = screen.getByLabelText('Файл рішення')
+    const pick = async (name: string) => {
+      fireEvent.change(field, { target: { files: [new File([name], name)] } })
+      await settle()
+    }
+    await pick('main.py')
+    fireEvent.submit(field.closest('form')!)
+    await settle()
+    estimateTask.mockResolvedValue(price(300))
+    await pick('other.py')
+    await act(async () => door.reject(grown(122)))
+    expect(named()).toEqual(['115'])
+    expect(screen.getByText(CARD('300 юнітів'))).toBeVisible()
+  })
+
   it.each([
     ['another file', () => choose('other.py')],
     [
@@ -398,5 +417,241 @@ describe('the price has grown', () => {
         ),
       ).toBeVisible(),
     )
+  })
+})
+
+describe('the price read again by itself', () => {
+  const LEFT = '900 юнітів'
+  const UNKNOWN = 'Точну вартість зараз порахувати не вдалося.'
+  const answered = (units: number) => price(units, { available_units: 900 })
+  const form = (settledIds: string[]) => (
+    <PortalSubmitForm
+      taskId="task-1"
+      taskType="task"
+      courseLanguage="ukr"
+      attempted
+      settledIds={settledIds}
+      onSubmitted={vi.fn()}
+    />
+  )
+  /** The form with a file, its price said, and a list of attempts that may come again. */
+  async function openWithList() {
+    const view = render(form([]))
+    await settle()
+    await choose('main.py')
+    estimateTask.mockClear()
+    const listed = async (...over: string[]) => {
+      view.rerender(form(over))
+      await settle()
+    }
+    return { listed }
+  }
+  const comeBack = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+
+  it('while it is asked for, the one before stands and may be sent', async () => {
+    const { listed } = await openWithList()
+    const fresh = deferred<PortalReviewEstimate>()
+    estimateTask.mockReturnValue(fresh.promise)
+    const said = screen.getByText(CARD('115 юнітів'))
+    await listed('earlier')
+    expect(estimateTask).toHaveBeenCalledTimes(1)
+    expect(said).toBeVisible()
+    expect(screen.queryByText('Рахуємо орієнтовну вартість…')).toBeNull()
+    expect(send()).toBeEnabled()
+    await act(async () => fresh.resolve(answered(122)))
+    expect(screen.getByText(CARD('122 юніти', LEFT))).toBeVisible()
+  })
+
+  it.each([
+    ['the server failed', () => refusal(503, 'x')],
+    ['too many requests', () => refusal(429, 'x')],
+    ['there was no network', () => new TypeError('Failed to fetch')],
+    ['the session is over', () => refusal(401, 'x')],
+  ])('%s: the one before stands and is sent', async (_, err) => {
+    const { listed } = await openWithList()
+    estimateTask.mockRejectedValue(err())
+    await listed('earlier')
+    expect(estimateTask).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(CARD('115 юнітів'))).toBeVisible()
+    expect(screen.queryByText(UNKNOWN)).toBeNull()
+    await press()
+    expect(named()).toEqual(['115'])
+  })
+
+  it.each<[string, (listed: (...over: string[]) => Promise<void>) => Promise<unknown>]>([
+    ['the next list', (listed) => listed('earlier')],
+    ['the tab in view again', comeBack],
+  ])('not had: asked for again with %s, until it is had', async (_, next) => {
+    const { listed } = await openWithList()
+    estimateTask.mockRejectedValue(refusal(503, 'x'))
+    await listed('earlier')
+    await next(listed)
+    expect(estimateTask).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(CARD('115 юнітів'))).toBeVisible()
+    estimateTask.mockResolvedValue(answered(122))
+    await next(listed)
+    expect(estimateTask).toHaveBeenCalledTimes(3)
+    expect(screen.getByText(CARD('122 юніти', LEFT))).toBeVisible()
+    await next(listed)
+    expect(estimateTask).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([401, 404])('the server will not say it, %i: not asked for again', async (status) => {
+    const { listed } = await openWithList()
+    estimateTask.mockRejectedValue(refusal(status, 'x'))
+    await listed('earlier')
+    await listed('earlier')
+    await comeBack()
+    expect(estimateTask).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(CARD('115 юнітів'))).toBeVisible()
+  })
+
+  it('had: neither the next list nor the tab in view again asks for it', async () => {
+    const { listed } = await openWithList()
+    await listed('earlier')
+    await listed('earlier')
+    await comeBack()
+    expect(estimateTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('the price of a file chosen could not be had: it is asked for again, the line stands', async () => {
+    const { listed } = await openWithList()
+    estimateTask.mockRejectedValue(refusal(503, 'x'))
+    fireEvent.click(screen.getByRole('button', { name: 'Прибрати main.py' }))
+    await choose('other.py')
+    expect(screen.getByText(UNKNOWN)).toBeVisible()
+    const fresh = deferred<PortalReviewEstimate>()
+    estimateTask.mockClear().mockReturnValue(fresh.promise)
+    await listed()
+    expect((estimateTask.mock.calls[0]![1] as File).name).toBe('other.py')
+    expect(screen.getByText(UNKNOWN)).toBeVisible()
+    await act(async () => fresh.resolve(answered(122)))
+    expect(screen.queryByText(UNKNOWN)).toBeNull()
+    expect(screen.getByText(CARD('122 юніти', LEFT))).toBeVisible()
+  })
+
+  it('in place of the first price of a file, and not had: the button does not wait for ever', async () => {
+    const { listed } = await openWithList()
+    fireEvent.click(screen.getByRole('button', { name: 'Прибрати main.py' }))
+    await settle()
+    estimateTask.mockReturnValueOnce(new Promise(() => {})).mockRejectedValue(refusal(503, 'x'))
+    await choose('other.py')
+    expect(send()).toBeDisabled()
+    await listed('earlier')
+    expect(screen.getByText(UNKNOWN)).toBeVisible()
+    expect(send()).toBeEnabled()
+  })
+
+  it('the server takes no such file by now: its words, as before', async () => {
+    const { listed } = await openWithList()
+    estimateTask.mockRejectedValue(refusal(422, 'ARCHIVE_ONLY'))
+    await listed('earlier')
+    expect(screen.queryByText(CARD('115 юнітів'))).toBeNull()
+    expect(screen.getByText(/^Це завдання очікує архів проєкту/)).toBeVisible()
+  })
+
+  it('the units are short by now: the panel, as before', async () => {
+    const { listed } = await openWithList()
+    estimateTask.mockResolvedValue(
+      price(115, { available_units: 100, enough: false, missing_units: 15 }),
+    )
+    await listed('earlier')
+    expect(screen.getByText(/Не вистачає 15 юніт/)).toBeVisible()
+  })
+
+  describe('after the word that the price has grown', () => {
+    const grow = async () => {
+      const { listed } = await openWithList()
+      submitTask.mockRejectedValueOnce(grown(122))
+      await press()
+      const words = screen.getByText(GREW)
+      return { listed, words }
+    }
+
+    it('the same number: the word stays, all along', async () => {
+      const { listed, words } = await grow()
+      const fresh = deferred<PortalReviewEstimate>()
+      estimateTask.mockReturnValue(fresh.promise)
+      await listed('earlier')
+      expect(estimateTask).toHaveBeenCalledTimes(1)
+      expect(words).toBeVisible()
+      await act(async () => fresh.resolve(answered(122)))
+      expect(screen.getByText(CARD('122 юніти', LEFT))).toBeVisible()
+      expect(words).toBeVisible()
+      expect(words).toHaveTextContent(GREW)
+    })
+
+    it('not had: the word stays', async () => {
+      const { listed, words } = await grow()
+      estimateTask.mockRejectedValue(refusal(503, 'x'))
+      await listed('earlier')
+      expect(words).toBeVisible()
+      await press()
+      expect(named()).toEqual(['115', '122'])
+    })
+
+    it('another number: the word is of it', async () => {
+      const { listed } = await grow()
+      estimateTask.mockResolvedValue(answered(130))
+      await listed('earlier')
+      expect(screen.getByText(/було до 115 юнітів, стало до 130\./)).toBeVisible()
+    })
+
+    it.each([
+      ['had', () => Promise.resolve(answered(122))],
+      ['not had', () => Promise.reject(refusal(503, 'x'))],
+      ['still on its way', () => new Promise<never>(() => {})],
+    ])('the refusal comes while it is asked for, and then it is %s: the new price is said', async (_, then) => {
+      const { listed } = await openWithList()
+      const door = deferred<never>()
+      submitTask.mockReturnValueOnce(door.promise)
+      await press()
+      const fresh = deferred<PortalReviewEstimate>()
+      estimateTask.mockReturnValueOnce(fresh.promise)
+      await listed('earlier')
+      await act(async () => door.reject(grown(122)))
+      expect(screen.getByText(GREW)).toBeVisible()
+      await act(async () => void then().then(fresh.resolve, fresh.reject))
+      expect(screen.getByText(GREW)).toBeVisible()
+      await press()
+      expect(named()).toEqual(['115', '122'])
+    })
+  })
+
+  it('the press names the price on screen, be a new one asked for or come that instant', async () => {
+    const { listed } = await openWithList()
+    submitTask.mockRejectedValue(refusal(503, 'x'))
+    const fresh = deferred<PortalReviewEstimate>()
+    estimateTask.mockReturnValue(fresh.promise)
+    await listed('earlier')
+    await press()
+    expect(named()).toEqual(['115'])
+    let onScreen: HTMLElement | null = null
+    await act(async () => {
+      fresh.resolve(answered(122))
+      // The answer has reached the form; the page is not drawn yet.
+      await fresh.promise
+      await Promise.resolve()
+      onScreen = screen.queryByText(CARD('115 юнітів'))
+      fireEvent.click(send())
+    })
+    expect(onScreen).not.toBeNull()
+    expect(named()).toEqual(['115', '115'])
+    expect(screen.getByText(CARD('122 юніти', LEFT))).toBeVisible()
+    await press()
+    expect(named()).toEqual(['115', '115', '122'])
+  })
+
+  it('the price that comes while the work is on its way: what was named is what the word compares', async () => {
+    const { listed } = await openWithList()
+    const door = deferred<never>()
+    submitTask.mockReturnValueOnce(door.promise)
+    await press()
+    estimateTask.mockResolvedValue(answered(130))
+    await listed('earlier')
+    await act(async () => door.reject(grown(130, 115, null)))
+    expect(named()).toEqual(['115'])
+    expect(screen.getByText(CARD('130 юнітів', LEFT))).toBeVisible()
+    expect(screen.getByText(/було до 115 юнітів, стало до 130\./)).toBeVisible()
   })
 })

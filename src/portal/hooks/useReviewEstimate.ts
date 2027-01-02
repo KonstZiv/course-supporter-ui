@@ -5,8 +5,10 @@ import type { Language } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
 import { shortfallEstimate, type EstimateOutcome } from '../reviewCost'
 import type { PortalPriceChanged, PortalReviewEstimate, PortalUnitsShortfall } from '../types'
+import { failureOf } from './useReviewWait'
+import { useOnVisible } from './useStudentOutlook'
 
-function failureOf(language: Language, err: unknown): EstimateOutcome {
+function outcomeOf(language: Language, err: unknown): EstimateOutcome {
   if (err instanceof PortalApiError && err.status === 401) return { status: 'silent' }
   // The doors refuse the file: the words the submission would get.
   if (err instanceof PortalApiError && err.status === 422 && doorRefusal(err) !== null) {
@@ -25,8 +27,6 @@ interface EstimateState {
   // The last estimate answered, whatever file it was for: who pays and
   // whether charging is on do not depend on the file.
   last: PortalReviewEstimate | null
-  // The number of the request ``outcome`` answers.
-  asked: number
 }
 
 /**
@@ -38,15 +38,18 @@ interface EstimateState {
  * arrives later is dropped.
  *
  * ``askAgain`` asks once more with the same file and language, once the units
- * the panel waited for have come; ``refresh`` does when the units have changed by
- * themselves, a review having settled its own, and quietly; ``refused`` takes the server's 402
- * in place of the estimate.
+ * the panel waited for have come; ``refused`` takes the server's 402 in place of the
+ * estimate. ``refresh`` asks when the units have changed by themselves, a review having
+ * settled its own, and quietly: what is on screen stands until there is an answer,
+ * and if there is none. An old price is safe to send, for the server takes no more
+ * than it. ``retry`` refreshes what could not be had, if asking again may help; so
+ * does the tab coming back into view.
  *
  * ``shown`` is the price the student is told, for the submission to name; null when
  * there is none on screen that they would pay. ``repriced`` takes the server's 409,
  * the price having grown since: its number, or, when it gave none, the price asked
- * for once more. Asked again since the work was sent, the form has a newer answer,
- * maybe for another language, and keeps it.
+ * for once more. Not if another file or language has been chosen since the work was
+ * sent: that one has its own price.
  */
 export function useReviewEstimate(
   taskId: string,
@@ -56,10 +59,13 @@ export function useReviewEstimate(
   const [state, setState] = useState<EstimateState>({
     outcome: { status: 'pending' },
     last: null,
-    asked: 0,
   })
   // The number of the latest request; an answer to any other is stale.
   const latest = useRef(0)
+  // That request failed, and asking again may help.
+  const owed = useRef(false)
+  // What the price on screen is of, or is to be.
+  const about = useRef({ file, responseLanguage })
   const language = useLanguage()
 
   const ask = useCallback(
@@ -70,16 +76,22 @@ export function useReviewEstimate(
       quiet = false,
     ) => {
       const asked = ++latest.current
-      setState((s) => ({ ...s, outcome: { status: 'pending' } }))
+      owed.current = false
+      if (!quiet) setState((s) => ({ ...s, outcome: { status: 'pending' } }))
       if (sent === undefined) return
       portalApi.estimateTask(taskId, sent, sentLanguage, quiet).then(
         (estimate) => {
           if (asked !== latest.current) return
-          setState({ outcome: { status: 'ready', estimate, afterWait }, last: estimate, asked })
+          setState({ outcome: { status: 'ready', estimate, afterWait }, last: estimate })
         },
         (err: unknown) => {
           if (asked !== latest.current) return
-          setState((s) => ({ ...s, outcome: failureOf(language, err) }))
+          owed.current = failureOf(err, true) === 'awaited'
+          const outcome = outcomeOf(language, err)
+          setState((s) => {
+            const stands = quiet && s.outcome.status !== 'pending' && outcome.status !== 'refused'
+            return stands ? s : { ...s, outcome }
+          })
         },
       )
     },
@@ -88,6 +100,7 @@ export function useReviewEstimate(
 
   useEffect(() => {
     const requests = latest
+    about.current = { file, responseLanguage }
     ask(file, responseLanguage, false)
     return () => {
       requests.current++ // the form closed, or the file or language changed: drop the answer
@@ -103,12 +116,16 @@ export function useReviewEstimate(
     () => ask(file, responseLanguage, false, true),
     [ask, file, responseLanguage],
   )
+  const retry = useCallback(() => {
+    if (owed.current) refresh()
+  }, [refresh])
+  useOnVisible(retry)
 
   const refused = useCallback((shortfall: PortalUnitsShortfall) => {
-    const asked = ++latest.current // the server has answered: no estimate in flight is newer
+    latest.current++ // the server has answered: no estimate in flight is newer
     setState((s) => {
       const estimate = shortfallEstimate(shortfall, s.last?.basis ?? null)
-      return { outcome: { status: 'ready', estimate, afterWait: false }, last: estimate, asked }
+      return { outcome: { status: 'ready', estimate, afterWait: false }, last: estimate }
     })
   }, [])
 
@@ -116,16 +133,19 @@ export function useReviewEstimate(
   const shown = outcome.status === 'ready' ? payable(outcome.estimate) : null
 
   const repriced = (now: PortalPriceChanged) => {
-    if (state.asked !== latest.current || last === null) return
-    if (now.price_units === null) return refresh()
-    const estimate = {
-      ...last,
-      price_units: now.price_units,
-      available_units: now.available_units ?? last.available_units,
-    }
-    const asked = ++latest.current
-    setState({ outcome: { status: 'ready', estimate, afterWait: false }, last: estimate, asked })
+    const { current } = about
+    if (current.file !== file || current.responseLanguage !== responseLanguage) return
+    if (now.price_units === null) return ask(file, responseLanguage, false)
+    setState((s) => {
+      if (s.last === null) return s
+      const estimate = {
+        ...s.last,
+        price_units: now.price_units,
+        available_units: now.available_units ?? s.last.available_units,
+      }
+      return { outcome: { status: 'ready', estimate, afterWait: false }, last: estimate }
+    })
   }
 
-  return { outcome, last, shown, askAgain, refresh, refused, repriced }
+  return { outcome, last, shown, askAgain, refresh, retry, refused, repriced }
 }

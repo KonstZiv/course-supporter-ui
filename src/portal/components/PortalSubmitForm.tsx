@@ -143,7 +143,7 @@ export function PortalSubmitForm({
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
   const estimate = useReviewEstimate(taskId, work, responseLanguage)
-  const { refresh: askPrice, shown } = estimate
+  const { refresh: askPrice, retry: askPriceOwed, shown } = estimate
   // The price the server refused as out of date, and the work it was the price of.
   const [outdated, setOutdated] = useState<{
     price: number
@@ -232,15 +232,17 @@ export function PortalSubmitForm({
   }, [sentId, settledIds, isTest])
 
   // While a work is under review the most it may cost is set aside; its result
-  // gives back what was not spent, and the units said here are out of date. (A test
-  // answered with a file asks for its price again with the next file.)
+  // gives back what was not spent, and the units said here are out of date. Any other
+  // list is the time to ask for a price that could not be had. (A test answered with a
+  // file asks for its price again with the next file.)
   const settledBefore = useRef(settledIds)
   useEffect(() => {
     const before = settledBefore.current
     settledBefore.current = settledIds
-    if (isTest || !before) return
-    if (settledIds?.some((id) => !before.includes(id))) askPrice()
-  }, [settledIds, isTest, askPrice])
+    if (isTest || !settledIds) return
+    if (before && settledIds.some((id) => !before.includes(id))) askPrice()
+    else askPriceOwed()
+  }, [settledIds, isTest, askPrice, askPriceOwed])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
