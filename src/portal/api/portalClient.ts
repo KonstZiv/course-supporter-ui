@@ -81,12 +81,10 @@ const readLimit = () => AbortSignal.timeout?.(READ_LIMIT)
 
 // The server is away: it was not reached, or a reading was given up. Then the page
 // looks for it, and once it is back reads again what it could not (``useOnRecovery``).
-function reportNoAnswer(err: unknown): void {
-  if (err instanceof DOMException && err.name === 'TimeoutError') {
-    useServiceStatus.getState().report('unreachable')
-  } else {
-    reportNetworkError(err)
-  }
+// By the limit and not by the error, which Safari calls "aborted", as any other.
+function reportNoAnswer(err: unknown, limit: AbortSignal | undefined): void {
+  if (limit?.aborted) useServiceStatus.getState().report('unreachable')
+  else reportNetworkError(err)
 }
 
 export class PortalApiError extends Error {
@@ -222,12 +220,13 @@ async function postPublicJson(path: string, body: unknown): Promise<void> {
 // No bearer, no 401 redirect — the caller renders every failure inline. A 204
 // answers ``undefined``. Reports the service state like the bearer calls do.
 async function publicJson<T>(path: string, body?: unknown): Promise<T> {
+  const limit = body === undefined ? readLimit() : undefined
   let res: Response
   try {
     res = await fetch(
       `${BASE_URL}${path}`,
       body === undefined
-        ? { signal: readLimit() }
+        ? { signal: limit }
         : {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -235,7 +234,7 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
           },
     )
   } catch (err) {
-    reportNoAnswer(err)
+    reportNoAnswer(err, limit)
     throw err
   }
   if (!res.ok) {
@@ -269,15 +268,16 @@ async function authFetch<T>(
     redirectToLogin(tenantId)
     throw new PortalApiError(401, 'No portal session')
   }
+  const limit = init.method === undefined ? readLimit() : undefined
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, {
-      signal: init.method === undefined ? readLimit() : undefined,
+      signal: limit,
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${token}` },
     })
   } catch (err) {
-    if (!quiet) reportNoAnswer(err)
+    if (!quiet) reportNoAnswer(err, limit)
     throw err
   }
   if (res.status === 401) {
@@ -302,7 +302,7 @@ async function authFetch<T>(
   try {
     return (await res.json()) as T
   } catch (err) {
-    if (!quiet) reportNoAnswer(err) // cut off in the middle
+    if (!quiet) reportNoAnswer(err, limit) // cut off in the middle
     throw err
   }
 }

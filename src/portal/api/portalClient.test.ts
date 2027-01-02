@@ -854,13 +854,18 @@ describe('how long an answer is waited for', () => {
     timeout.mockRestore()
   })
 
-  it.each([
-    ['a reading', false, 'unreachable'],
-    ['a quiet one', true, 'ok'],
-  ] as const)('%s given up: the server is %s said to be away', async (_, quiet, said) => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('signal timed out', 'TimeoutError')))
-    await expect(portalApi.submissions('t', quiet)).rejects.toThrow('timed out')
-    expect(status()).toBe(said)
+  // Chromium gives the reason of the signal, Safari says "aborted" whatever it was.
+  it.each(['TimeoutError', 'AbortError'])('given up (%s): the server is said to be away, unless asked quietly', async (name) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort())
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('given up', name)))
+    await expect(portalApi.submissions('t', true)).rejects.toThrow('given up')
+    expect(status()).toBe('ok')
+    await expect(portalApi.submissions('t')).rejects.toThrow('given up')
+    expect(status()).toBe('unreachable')
+    useServiceStatus.setState({ status: 'ok' })
+    await expect(portalApi.joinCard('t', 'k')).rejects.toThrow('given up')
+    expect(status()).toBe('unreachable')
+    timeout.mockRestore()
   })
 
   it('a browser that cannot count the time asks all the same', async () => {

@@ -192,10 +192,12 @@ async function server(url: string, init: RequestInit = {}) {
     },
   } as Response
 }
-/** No answer at all; the request ends only if the page itself gives it up. */
+/** No answer at all; the request ends only if the page itself gives it up, in Safari's words. */
 const silence = (signal?: AbortSignal | null) =>
   new Promise<Answer>((_, reject) =>
-    signal?.addEventListener('abort', () => reject(signal.reason as Error)),
+    signal?.addEventListener('abort', () =>
+      reject(new DOMException('Fetch is aborted', 'AbortError')),
+    ),
   )
 /** The server is away for these requests. */
 const away = (what: RegExp) => (request: string) => {

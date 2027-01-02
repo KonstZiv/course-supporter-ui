@@ -82,7 +82,8 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    const limit = window.setTimeout(() => controller.abort(new Error('no answer')), READ_LIMIT)
+    let left = false
+    const limit = window.setTimeout(() => controller.abort(), READ_LIMIT)
     setState({ status: 'loading' })
     fetch(url, { signal: controller.signal })
       .then((res) => {
@@ -90,12 +91,14 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
         return res.text()
       })
       .then((text) => setState({ status: 'ready', text }))
-      .catch((err) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setState({ status: 'error' })
+      .catch(() => {
+        if (!left) setState({ status: 'error' })
       })
       .finally(() => window.clearTimeout(limit))
-    return () => controller.abort()
+    return () => {
+      left = true
+      controller.abort()
+    }
   }, [url, tries])
 
   if (state.status === 'loading') {
