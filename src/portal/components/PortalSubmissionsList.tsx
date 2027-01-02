@@ -9,7 +9,7 @@ import type {
   PortalVerdict,
 } from '../types'
 import { useOnRecovery } from '../hooks/useOnRecovery'
-import { useReviewWait } from '../hooks/useReviewWait'
+import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import {
   attemptDate,
   isReviewed,
@@ -75,9 +75,10 @@ function AttemptChip({
 //
 // While an attempt is under review the list reads itself again (``useReviewWait``),
 // without a spinner, and a reading that failed is not said: the next one tries
-// again. Only the end of the session is, and then it asks no more. An outcome that
-// has come is said over the list and spoken, and moves neither the page nor the
-// focus. The button to refresh stays, for the impatient.
+// again. After a refusal that asking cannot change it asks no more, until the student
+// refreshes it; of these only the end of the session is said. An outcome that has come
+// is said over the list and spoken, and moves neither the page nor the focus. The button
+// to refresh stays, for the impatient.
 export function PortalSubmissionsList({
   taskId,
   task,
@@ -106,8 +107,8 @@ export function PortalSubmissionsList({
   // After an outcome the list is read once more: the course that was to show it too
   // may not have come, and is asked for with the list (``onLoaded``).
   const [onceMore, setOnceMore] = useState(false)
-  // A quiet reading found the session over: there is nothing to ask with.
-  const [ended, setEnded] = useState(false)
+  // What the latest reading left, as if each were quiet: whether to ask again.
+  const [failure, setFailure] = useState<Failure | null>(null)
   const language = useLanguage()
   const t = useT()
   const [refreshNonce, setRefreshNonce] = useState(0)
@@ -131,12 +132,13 @@ export function PortalSubmissionsList({
         setOnceMore(come)
         setItems(rows)
         setState('ready')
+        setFailure(null)
         onLoaded?.(rows, asked.current)
       } catch (err) {
         if (request !== latest.current) return
-        const signedOut = err instanceof PortalApiError && err.status === 401
-        if (quiet) return setEnded(signedOut)
-        if (signedOut) return // centralised
+        if (!quiet && err instanceof PortalApiError && err.status === 401) return // centralised
+        setFailure(failureOf(err, true))
+        if (quiet) return
         setState('failed')
         onLoaded?.(null, false)
       }
@@ -152,7 +154,7 @@ export function PortalSubmissionsList({
     const requests = latest
     setState('loading')
     setNews(0)
-    setEnded(false)
+    setFailure(null)
     void read(false)
     return () => void requests.current++
   }, [read, reloadKey, refreshNonce])
@@ -162,7 +164,8 @@ export function PortalSubmissionsList({
     state === 'ready' || (state === 'failed' && reloadKey === 0)
       ? onceMore || items.some((it) => isUnderReview(it.presentation.state))
       : state === 'failed'
-  useReviewWait(waiting && !ended, () => read(true))
+  const ended = failure === 'ended'
+  useReviewWait(waiting && !ended && failure !== 'final', () => read(true))
   useOnRecovery(() => void read(state === 'ready'))
 
   return (

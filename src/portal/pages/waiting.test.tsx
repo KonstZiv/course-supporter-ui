@@ -469,6 +469,52 @@ describe('while a work is under review the list is read again', () => {
     expect(usePortalSession.getState().token).toBeNull()
   })
 
+  const REFUSED = 'Не вдалося завантажити спроби.'
+  it.each([403, 404, 422])('the list is refused for good, %i: asked for no more, until "refresh"', async (status) => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    instead = (request) => (LIST.test(request) ? { status, body: null } : undefined)
+    await pass(10 * SECOND)
+    expect(times(LIST)).toBe(2)
+    await pass(10 * MINUTE)
+    await turn('hidden')
+    await turn('visible')
+    expect(times(LIST)).toBe(2)
+    expect(row('b')).toHaveTextContent('На перевірці')
+    await refresh()
+    expect(inList(REFUSED)).toBeVisible()
+    await pass(10 * MINUTE)
+    expect(times(LIST)).toBe(3)
+    instead = () => undefined
+    await refresh()
+    expect(row('b')).toHaveTextContent('На перевірці')
+    await come(attempt('b', 'reviewed'))
+    expect(times(LIST)).toBe(5)
+    expect(row('b')).toHaveTextContent('88/100')
+  })
+
+  it('a work sent, and the list with it refused for good: asked for once', async () => {
+    await open()
+    choose()
+    await pass()
+    instead = (request) => (LIST.test(request) ? { status: 404, body: null } : undefined)
+    await send()
+    await pass(10 * MINUTE)
+    expect(times(LIST)).toBe(2)
+    expect(inList(REFUSED)).toBeVisible()
+  })
+
+  it.each([429, 500, 503])('what may pass, %i: asked for again until it has', async (status) => {
+    attempts = [attempt('b', 'in_progress')]
+    await open()
+    instead = (request) => (LIST.test(request) ? { status, body: null } : undefined)
+    await pass(30 * SECOND)
+    expect(times(LIST)).toBe(4)
+    instead = () => undefined
+    await come(attempt('b', 'reviewed'))
+    expect(row('b')).toHaveTextContent('88/100')
+  })
+
   it('the server is said to be away: an answer that came quietly says it is back, the page stays', async () => {
     attempts = [attempt('b', 'in_progress')]
     await open()
