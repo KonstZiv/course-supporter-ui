@@ -106,11 +106,12 @@ export function useReviewEstimate(
         },
         (err: unknown) => {
           if (asked !== latest.current) return
-          if (failureOf(err, true) === 'awaited') {
+          const outcome = outcomeOf(language, err)
+          // The doors may open as well.
+          if (failureOf(err, true) === 'awaited' || outcome.status === 'closed') {
             const before = failures.current++
             owed.current = Date.now() + (before && Math.min(PAUSE * 2 ** (before - 1), MOST))
           }
-          const outcome = outcomeOf(language, err)
           setState((s) => {
             const said = outcome.status === 'refused' || outcome.status === 'closed'
             const stands = quiet && s.outcome.status !== 'pending' && !said

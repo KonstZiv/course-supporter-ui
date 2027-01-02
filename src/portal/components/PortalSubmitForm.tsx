@@ -69,7 +69,7 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error' | '
 // words say so in place of the form. Told of it with work begun, the form stays with
 // the words beside it and may be sent again: the server judges, and takes nothing
 // for a refusal. The comment is kept either way. There is no price meanwhile, on
-// screen or with the work, and no other words about sending but that it is sent.
+// screen or with the work, and one word about sending: the latest.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -102,8 +102,8 @@ export function PortalSubmitForm({
   // "submit again". Not given for a test answered with a file, whose form keeps
   // the words it had.
   attempted?: boolean
-  // The task takes no works yet, by the course on screen; ``onClosed`` — by the
-  // server, and the course does not know it.
+  // The task takes no works yet, by the course on screen; ``onClosed`` — the server
+  // has it otherwise, either way, and the course is to be read again.
   closed?: boolean
   onClosed?: () => void
   onSubmitted: (submissionId: string) => void
@@ -156,12 +156,6 @@ export function PortalSubmitForm({
   // 2026-09-04 on a ukr course. The absence of a choice is no longer the way
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
-  // Decided as the doors close, and not again while the student writes.
-  const [doors, setDoors] = useState({ closed, inPlace: closed })
-  if (closed !== doors.closed) {
-    setDoors({ closed, inPlace: closed && state === 'idle' && files.length === 0 && note === '' })
-    if (!closed && state === 'closed') setState('idle')
-  }
   const estimate = useReviewEstimate(taskId, closed ? undefined : work, responseLanguage)
   const { refresh: askPrice, retry: askPriceOwed, shown } = estimate
   // The price the server refused as out of date, and the work it was the price of.
@@ -170,6 +164,24 @@ export function PortalSubmitForm({
     work: typeof work
     language: string | null
   } | null>(null)
+  const say = (next: SubmitState, words = '', about: PortalNotOpened[] = []) => {
+    setState(next)
+    setMessage(words)
+    setRefused(about)
+    setOutdated(null)
+  }
+
+  // By the course on screen, or by the answer about the price.
+  const noWorks = closed || estimate.outcome.status === 'closed'
+  const [doors, setDoors] = useState({ closed, noWorks, inPlace: closed })
+  if (closed !== doors.closed || noWorks !== doors.noWorks) {
+    // Decided as the doors close, and not again while the student writes.
+    const nothingBegun = state === 'idle' && files.length === 0 && note === ''
+    setDoors({ closed, noWorks, inPlace: closed && nothingBegun })
+    // Why a work was refused before they closed is out of date. Why one sent since was
+    // is not: the server may take works by now, and the page not know it.
+    if (state === (noWorks ? 'error' : 'closed')) say('idle')
+  }
   // Files that cannot be sent have no price, nor has a task that takes none.
   const cost: CostView = unfit || closed
     ? { kind: 'nothing' }
@@ -233,13 +245,6 @@ export function PortalSubmitForm({
   const noteChars = noteLength(note)
   const noteTooLong = noteChars > STUDENT_NOTE_MAX_CHARS
   const noteCounterId = useId()
-
-  const say = (next: SubmitState, words = '', about: PortalNotOpened[] = []) => {
-    setState(next)
-    setMessage(words)
-    setRefused(about)
-    setOutdated(null)
-  }
 
   const handleFiles = (next: File[]) => {
     setFiles(next)
@@ -332,6 +337,8 @@ export function PortalSubmitForm({
         return
       }
       if (err instanceof PortalApiError && err.status === 401) return // centralised
+      // Another reason than the doors: the course on screen may be wrong about them.
+      if (closed && !criteriaNotReady(err)) tellClosed.current?.()
       // The server's safeguard: the units are short after all. The same panel,
       // with the server's numbers; the file stays, and nothing is sent again
       // until the student presses the button.
@@ -390,9 +397,8 @@ export function PortalSubmitForm({
   const Icon =
     state === 'success' ? CheckCircle2 : state === 'duplicate' ? Info : AlertCircle
 
-  // The server has this work: that is the word about it, whatever the doors are now.
-  const taken = state === 'success' || state === 'duplicate'
-  const takesNone = (closed || refusedAsClosed) && !taken && state !== 'submitting'
+  // Any other word is newer, and stands alone: that the server has the work, or why not.
+  const takesNone = state === 'closed' || (noWorks && state === 'idle')
   const notYet = 'rounded-xl bg-navy-pale p-4 text-ink'
   if (doors.inPlace) return <p className={notYet}>{t('portal.work.notYet')}</p>
   return (
@@ -509,7 +515,7 @@ export function PortalSubmitForm({
             {t('portal.work.notYet')}
           </p>
         )}
-        {words && !takesNone && (
+        {words && (
           <div
             ref={isTest ? undefined : reveal}
             className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}

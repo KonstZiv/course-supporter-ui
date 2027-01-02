@@ -41,6 +41,7 @@ vi.mock('../languages', () => ({
 
 import { PortalApp } from '../App'
 import { PortalApiError } from '../api/portalClient'
+import { submitErrorMessage } from '../submissionCodes'
 import { PortalLanguageProvider } from '../components/PortalLanguageProvider'
 import { rereadCourse } from '../hooks/useCourseTree'
 import { usePortalLanguage } from '../stores/language'
@@ -532,6 +533,72 @@ describe('the doors close while other words are on screen', () => {
     expect(words()).toHaveLength(0)
     await act(async () => refuse(shut()))
     expect(words()).toHaveLength(1)
+  })
+
+  describe('sent all the same, and the server, which takes works by now, has something else to say', () => {
+    /** The work is begun, and the course on screen says the doors are closed. */
+    async function closedWithWork() {
+      doors(true)
+      await openStep()
+      await begin()
+      doors(false)
+      await act(async () => rereadCourse('r', true))
+      expect(words()).toHaveLength(1)
+    }
+
+    it.each([
+      ['a file it does not take', new PortalApiError(422, 'x', { detail: { code: 'size_limit' } })],
+      ['it is out of order', new PortalApiError(500, 'x', null)],
+      ['it is not there', new TypeError('Failed to fetch')],
+    ])('%s: that is said, and the course is read again', async (_, err) => {
+      await closedWithWork()
+      api.submitTask.mockRejectedValue(err)
+      const read = courseRead()
+      fireEvent.click(send())
+      await settle()
+      expect(screen.getByText(submitErrorMessage('uk', err))).toBeVisible()
+      expect(words()).toHaveLength(0)
+      expectKept()
+      expect(courseRead()).toBe(read + 1)
+      // The next work is another matter.
+      fireEvent.change(comment()!, { target: { value: 'Чи добре?' } })
+      fireEvent.change(field()!, { target: { files: [new File(['y'], 'more.py')] } })
+      await settle()
+      expect(words()).toHaveLength(1)
+    })
+
+    it('the units are short: the panel says so', async () => {
+      await closedWithWork()
+      api.submitTask.mockRejectedValue(
+        new PortalApiError(402, 'x', {
+          detail: {
+            code: 'insufficient_units',
+            details: { price_units: 30, available_units: 20, missing_units: 10 },
+          },
+        }),
+      )
+      api.estimateTask.mockResolvedValue({ ...PRICE, price_units: 30, enough: false, missing_units: 10 })
+      doors(true)
+      fireEvent.click(send())
+      await settle()
+      expect(words()).toHaveLength(0)
+      expect(document.querySelector('[data-short]')).toBeVisible()
+      expectKept()
+    })
+  })
+
+  it('told by the price alone, and the doors open again: the words go with the price, once the tab is back in view', async () => {
+    doors(true)
+    await openStep()
+    api.courseMaterials.mockRejectedValue(new TypeError('network'))
+    api.estimateTask.mockRejectedValue(shut())
+    await begin()
+    expect(words()).toHaveLength(1)
+    api.estimateTask.mockResolvedValue(PRICE)
+    await lookAgain()
+    expect(words()).toHaveLength(0)
+    expect(screen.getByText(/коштує приблизно 5 юнітів/)).toBeInTheDocument()
+    expectKept()
   })
 
   it('closed, with a work begun: another file has no price asked for, and none is named with it', async () => {
