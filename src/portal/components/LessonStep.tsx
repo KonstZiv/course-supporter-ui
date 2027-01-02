@@ -140,9 +140,9 @@ export function LessonStep({
     if (opened.current) titleRef.current?.focus({ preventScroll: true })
   }, [])
 
-  // What the answer names — a slide, a recording — comes after it from the storage, and
-  // may not. The material is then read anew like one not read: its links are new too.
-  // And it opens at the slide it was left at.
+  // What the answer names — a slide, a recording, a text — comes after it from the
+  // storage, and may not. The material is then read anew like one not read: its links,
+  // which do not live long, are new too. And it opens at the slide it was left at.
   const [broken, setBroken] = useState(false)
   const [slideNow, setSlideNow] = useState(slide)
   const tries = useRetry(error !== null || broken)

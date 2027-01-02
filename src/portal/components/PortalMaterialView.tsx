@@ -4,7 +4,6 @@ import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
 import type { FullScreen } from '../hooks/useFullScreen'
 import { READ_LIMIT } from '../api/portalClient'
-import { useRetry } from '../hooks/useOnRecovery'
 import { kindOf, purposeOf } from '../purpose'
 import { Loading } from './Loading'
 import { MarkdownContent } from './MarkdownContent'
@@ -71,14 +70,21 @@ export const extOf = (url: string): string =>
 // B2 rule) and renders it through the shared MarkdownContent (GFM + mermaid). A
 // guaranteed "Відкрити / Завантажити" affordance backs it (corrective 2). The
 // frame comes with the text: without one there is nothing to open wide.
-function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
+function MarkdownMaterial({
+  url,
+  framed,
+  onBroken,
+}: {
+  url: string
+  framed: Framed
+  onBroken?: (broken: boolean) => void
+}) {
   const t = useT()
   const [state, setState] = useState<
     | { status: 'loading' }
     | { status: 'ready'; text: string }
     | { status: 'error' }
   >({ status: 'loading' })
-  const tries = useRetry(state.status === 'error')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -92,14 +98,16 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
       })
       .then((text) => setState({ status: 'ready', text }))
       .catch(() => {
-        if (!left) setState({ status: 'error' })
+        if (left) return
+        setState({ status: 'error' })
+        onBroken?.(true)
       })
       .finally(() => window.clearTimeout(limit))
     return () => {
       left = true
       controller.abort()
     }
-  }, [url, tries])
+  }, [url, onBroken])
 
   if (state.status === 'loading') {
     return <Loading className="py-8" words="portal.material.notesLoading" />
@@ -142,7 +150,7 @@ export function PortalMaterialView({
   item: PortalMaterialItem
   slide?: number
   onSlide?: (slide: number) => void
-  /** True — a slide or a recording has not come from the storage; false — a slide has after all. */
+  /** True — a slide, a recording or a text has not come from the storage; false — a slide has after all. */
   onBroken?: (broken: boolean) => void
   /** The name of the lesson, over a material on the whole screen. */
   lesson?: string
@@ -288,7 +296,7 @@ export function PortalMaterialView({
       )
     }
     if (ext === 'md' || ext === 'markdown') {
-      return <MarkdownMaterial url={url} framed={framed} />
+      return <MarkdownMaterial url={url} framed={framed} onBroken={onBroken} />
     }
     if (ext === 'txt' || ext === 'html' || ext === 'htm') {
       // Best-effort inline; sandboxed (no scripts, no same-origin).

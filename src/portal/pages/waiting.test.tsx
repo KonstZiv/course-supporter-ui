@@ -1147,14 +1147,18 @@ describe('the server was away, and is back', () => {
   // By then its address is known, and the storage it is in is away like the rest.
   it('the text of a material: not read, then read', async () => {
     const url = 'https://files.example/n.md'
+    // The link lives for a while, and by the time the server is back may be no good.
+    let link = 1
     const notes: typeof instead = (request) => {
-      if (/materials\/m1$/.test(request)) return body({ kind: 'file', url, slide_urls: null })
-      return request.endsWith(url) ? body('Нотатки заняття') : undefined
+      if (/materials\/m1$/.test(request)) return body({ kind: 'file', url: `${url}?${link}`, slide_urls: null })
+      if (request.endsWith(`${url}?2`)) return body('Нотатки заняття')
+      return request.includes(url) ? { status: 403, body: null } : undefined
     }
-    instead = (request) => away(/n\.md$/)(request) ?? notes(request)
+    instead = (request) => away(/n\.md\?1$/)(request) ?? notes(request)
     await open('m1')
     expect(screen.getByText('Не вдалося завантажити конспект.')).toBeVisible()
     act(() => useServiceStatus.getState().report('unreachable'))
+    link = 2
     await comeBack(notes)
     expect(screen.getByText('Нотатки заняття')).toBeVisible()
     expect(screen.queryByText('Не вдалося завантажити конспект.')).toBeNull()
