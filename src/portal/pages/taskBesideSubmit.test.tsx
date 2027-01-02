@@ -579,6 +579,9 @@ describe('the review comes', () => {
     const panel = (await review('b')).closest('section')!
     expect(panel).toHaveFocus()
     expect(panel).toHaveAttribute('data-brought')
+    // To another window and back: in this one the focus has not left it.
+    fireEvent.blur(panel)
+    expect(panel).toHaveAttribute('data-brought')
     act(() => panel.blur())
     act(() => panel.focus())
     expect(panel).not.toHaveAttribute('data-brought')

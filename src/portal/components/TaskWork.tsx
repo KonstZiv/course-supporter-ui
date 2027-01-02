@@ -79,8 +79,16 @@ function PartTabs({
  */
 function bringFocus(panel: HTMLElement): void {
   panel.dataset.brought = ''
-  panel.addEventListener('blur', () => delete panel.dataset.brought, { once: true })
+  panel.addEventListener('blur', left)
   panel.focus({ preventScroll: true })
+}
+
+function left({ currentTarget }: FocusEvent): void {
+  const panel = currentTarget as HTMLElement
+  // The student is in another window or tab: in this one the focus stays where it was.
+  if (document.activeElement === panel) return
+  delete panel.dataset.brought
+  panel.removeEventListener('blur', left)
 }
 
 const BETWEEN = 'btn mt-5 border border-canvas-dark bg-white text-ink hover:bg-canvas-dark/50'
