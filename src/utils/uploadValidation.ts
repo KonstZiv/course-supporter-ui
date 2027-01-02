@@ -1,5 +1,5 @@
 import { formatAudioDuration } from '../components/ui/uploadConfirmMeta'
-import { VIDEO_EXTENSIONS } from './uploadRouting'
+import { sourceTypeForExtension, VIDEO_EXTENSIONS } from './uploadRouting'
 import type { Language } from '../i18n/languages'
 import { translate } from '../i18n/translate'
 
@@ -14,6 +14,9 @@ const MAX_PRESENTATION_SIZE_BYTES = 50 * 1024 * 1024
 
 /** Mirrors ``AUTHORED_POLICY.max_video_upload_bytes`` (1 GiB, the browser cap). */
 const MAX_VIDEO_UPLOAD_BYTES = 1024 * 1024 * 1024
+
+/** Mirrors the server's limit for a task's file (course-supporter #835, 10 MB). */
+export const MAX_DATA_SIZE_BYTES = 10 * 1024 * 1024
 
 /** Mirrors ``settings.max_media_duration_sec`` (150 min) — audio and video. */
 export const MAX_MEDIA_DURATION_SEC = 150 * 60
@@ -103,6 +106,7 @@ export async function validateUploadFiles(
   const accepted: File[] = []
   const durations = new Map<string, number | null>()
   const oversized: string[] = []
+  const tooBigData: string[] = []
   const tooBigVideo: string[] = []
   const tooLongAudio: string[] = []
   const tooLongVideo: string[] = []
@@ -115,6 +119,19 @@ export async function validateUploadFiles(
     ) {
       oversized.push(
         translate(language, 'panel.upload.validation.presentationTooLarge', {
+          name: file.name,
+        }),
+      )
+      continue
+    }
+    // A .json or .txt the author declares a task's file is measured by the
+    // upload dialog, where the declaration is made.
+    if (
+      sourceTypeForExtension(ext) === 'data' &&
+      file.size > MAX_DATA_SIZE_BYTES
+    ) {
+      tooBigData.push(
+        translate(language, 'panel.upload.validation.dataTooLarge', {
           name: file.name,
         }),
       )
@@ -152,6 +169,7 @@ export async function validateUploadFiles(
 
   const blocks: string[] = []
   if (oversized.length > 0) blocks.push(oversized.join('\n'))
+  if (tooBigData.length > 0) blocks.push(tooBigData.join('\n'))
   if (tooBigVideo.length > 0) blocks.push(tooBigVideo.join('\n'))
   if (tooLongAudio.length > 0) {
     blocks.push(
