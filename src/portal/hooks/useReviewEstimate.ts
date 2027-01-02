@@ -57,10 +57,10 @@ interface EstimateState {
  * the panel waited for have come; ``refused`` takes the server's 402 in place of the
  * estimate. ``refresh`` asks when the units have changed by themselves, a review having
  * settled its own, and quietly: what is on screen stands until there is an answer,
- * and if there is none. An old price is safe to send, for the server takes no more
- * than it. ``retry`` refreshes what could not be had, if asking again may help and it
- * is time to (``PAUSE``); so does the tab coming back into view, and the server being
- * back does at once.
+ * and if there is none (that the files are not taken, or no work is, is one). An old
+ * price is safe to send, for the server takes no more than it. ``retry`` refreshes what
+ * could not be had, if asking again may help and it is time to (``PAUSE``); so does the
+ * tab coming back into view, and the server being back does at once.
  *
  * ``shown`` is the price the student is told, for the submission to name; null when
  * there is none on screen that they would pay. ``repriced`` takes the server's 409,
@@ -112,7 +112,8 @@ export function useReviewEstimate(
           }
           const outcome = outcomeOf(language, err)
           setState((s) => {
-            const stands = quiet && s.outcome.status !== 'pending' && outcome.status !== 'refused'
+            const said = outcome.status === 'refused' || outcome.status === 'closed'
+            const stands = quiet && s.outcome.status !== 'pending' && !said
             return stands ? s : { ...s, outcome }
           })
         },

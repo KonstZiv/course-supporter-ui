@@ -45,6 +45,7 @@ import { PortalLanguageProvider } from '../components/PortalLanguageProvider'
 import { rereadCourse } from '../hooks/useCourseTree'
 import { usePortalLanguage } from '../stores/language'
 import { usePortalSession } from '../stores/session'
+import { useServiceStatus } from '../../serviceStatus/store'
 
 const T = '019eda80-67ea-7060-b4c4-9dc85761690e'
 const WORDS = {
@@ -165,6 +166,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   for (const mock of Object.values(api)) mock.mockReset()
   usePortalLanguage.setState({ language: 'uk', picked: false, syncedToken: null })
+  useServiceStatus.setState(useServiceStatus.getInitialState())
   api.me.mockResolvedValue({ interface_language: 'ukr' })
   api.material.mockResolvedValue({ kind: 'external', url: 'https://example.com/x', slide_urls: null })
   api.submissions.mockResolvedValue([])
@@ -402,7 +404,221 @@ describe('the doors close while the student prepares the work', () => {
   })
 })
 
+describe('the doors close while other words are on screen', () => {
+  const dearer = new PortalApiError(409, 'x', {
+    detail: { code: 'price_changed', details: { price_units: 9, available_units: 20 } },
+  })
+  const GREW = /ціна перевірки змінилася/
+  const READY = 'Результат готовий.'
+  const WAITED: PortalSubmissionListItem = {
+    ...ATTEMPT,
+    presentation: { state: 'in_progress', reason_code: null },
+    score: null,
+    verdict: null,
+  }
+  const priceSent = (call: number) =>
+    (api.submitTask.mock.calls[call]![1] as FormData).get('shown_price_units')
+  /** The student is back at the tab: what is awaited is asked for at once. */
+  async function lookAgain() {
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await settle()
+  }
+  /** The work is refused, its price having grown since. */
+  async function refusedForPrice() {
+    await begin()
+    api.submitTask.mockRejectedValue(dearer)
+    fireEvent.click(send())
+    await settle()
+    expect(screen.getByText(GREW)).toBeVisible()
+    expect(priceSent(0)).toBe('5')
+  }
+
+  it('"the price has changed": the words about the doors in its place, and nothing about a price', async () => {
+    doors(true)
+    await openStep()
+    await refusedForPrice()
+    doors(false)
+    await act(async () => rereadCourse('r', true))
+    expect(words()).toHaveLength(1)
+    expect(screen.queryByText(GREW)).toBeNull()
+    expect(screen.queryByText(/юніт/)).toBeNull()
+    expect(screen.queryByText('Рахуємо орієнтовну вартість…')).toBeNull()
+    expectKept()
+  })
+
+  it('told by the price asked for quietly: the same', async () => {
+    api.submissions.mockResolvedValue([WAITED])
+    doors(true)
+    await openStep()
+    await refusedForPrice()
+    const read = courseRead()
+    api.estimateTask.mockRejectedValue(shut())
+    doors(false)
+    api.submissions.mockResolvedValue([ATTEMPT])
+    await lookAgain()
+    expect(screen.getByText(READY, { selector: 'section p' })).toBeVisible()
+    expect(words()).toHaveLength(1)
+    expect(screen.queryByText(GREW)).toBeNull()
+    expect(screen.queryByText(/юніт/)).toBeNull()
+    expect(courseRead()).toBeGreaterThan(read)
+    expectKept()
+  })
+
+  it('told by the price alone, the course not read: the price does not stand', async () => {
+    api.submissions.mockResolvedValue([WAITED])
+    doors(true)
+    await openStep()
+    await begin()
+    api.courseMaterials.mockRejectedValue(new TypeError('network'))
+    api.estimateTask.mockRejectedValue(shut())
+    api.submissions.mockResolvedValue([ATTEMPT])
+    await lookAgain()
+    expect(words()).toHaveLength(1)
+    expect(screen.queryByText(/юніт/)).toBeNull()
+    expectKept()
+  })
+
+  it('"the result is ready": the words about the doors take the place of the form and of "sent"', async () => {
+    doors(true)
+    await openStep()
+    await begin()
+    api.submitTask.mockResolvedValue({ submission_id: 'a1', status: 'received', duplicate: false })
+    api.submissions.mockResolvedValue([WAITED])
+    fireEvent.click(send())
+    await settle()
+    expect(screen.getByText(SENT)).toBeVisible()
+    doors(false)
+    api.submissions.mockResolvedValue([ATTEMPT])
+    await lookAgain()
+    expect(screen.getByText(READY, { selector: 'section p' })).toBeVisible()
+    expect(words()).toHaveLength(1)
+    expect(screen.queryByText(SENT)).toBeNull()
+  })
+
+  it.each([
+    ['accepted', { submission_id: 'new', status: 'received', duplicate: false }, SENT],
+    ['sent before', { submission_id: 'a', status: 'completed', duplicate: true }, 'Цю роботу ви вже здавали, тож нової спроби ми не створювали.'],
+  ])('a work just %s: its word alone, though the price is refused', async (_, answer, said) => {
+    doors(true)
+    await openStep()
+    await begin()
+    api.submitTask.mockResolvedValue(answer)
+    api.estimateTask.mockRejectedValue(shut())
+    doors(false)
+    fireEvent.click(send())
+    await settle()
+    await act(async () => rereadCourse('r', true))
+    expect(screen.getByText(said)).toBeVisible()
+    expect(words()).toHaveLength(0)
+  })
+
+  it('any other refusal: the words about the doors in its place, and none while the work is on its way', async () => {
+    doors(true)
+    await openStep()
+    await begin()
+    api.submitTask.mockRejectedValue(new PortalApiError(500, 'x', null))
+    fireEvent.click(send())
+    await settle()
+    expect(screen.getByText(/сталася помилка/)).toBeVisible()
+    doors(false)
+    await act(async () => rereadCourse('r', true))
+    expect(words()).toHaveLength(1)
+    expect(screen.queryByText(/сталася помилка/)).toBeNull()
+
+    let refuse!: (err: unknown) => void
+    api.submitTask.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    fireEvent.click(send())
+    await settle()
+    expect(words()).toHaveLength(0)
+    await act(async () => refuse(shut()))
+    expect(words()).toHaveLength(1)
+  })
+
+  it('closed, with a work begun: another file has no price asked for, and none is named with it', async () => {
+    doors(true)
+    await openStep()
+    await begin()
+    doors(false)
+    await act(async () => rereadCourse('r', true))
+    expect(words()).toHaveLength(1)
+    const before = api.estimateTask.mock.calls.length
+    fireEvent.change(field()!, { target: { files: [new File(['y'], 'more.py')] } })
+    await settle()
+    await news()
+    expect(api.estimateTask).toHaveBeenCalledTimes(before)
+    expect(screen.queryByText(/юніт/)).toBeNull()
+    api.submitTask.mockRejectedValue(shut())
+    fireEvent.click(send())
+    await settle()
+    expect(priceSent(0)).toBeNull()
+    expect(words()).toHaveLength(1)
+    expect(api.estimateTask).toHaveBeenCalledTimes(before)
+  })
+})
+
 describe('the doors open', () => {
+  it.each([
+    ['with the result of another attempt, which comes by itself', async () => {
+      api.submissions.mockResolvedValue([ATTEMPT])
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    }],
+    ['with the server, which was away', async () => {
+      // It has answered before, so the page stays while it is away.
+      act(() => useServiceStatus.getState().recover())
+      act(() => useServiceStatus.getState().report('unreachable'))
+      act(() => useServiceStatus.getState().recover())
+      await act(async () => void (await new Promise((done) => setTimeout(done, 1100))))
+    }],
+  ])('%s: the work begun stays, its price is said and named', async (_, happens) => {
+    api.submissions.mockResolvedValue([
+      { ...ATTEMPT, presentation: { state: 'in_progress', reason_code: null }, score: null, verdict: null },
+    ])
+    doors(true)
+    await openStep()
+    await begin()
+    api.submitTask.mockRejectedValue(shut())
+    doors(false)
+    fireEvent.click(send())
+    await settle()
+    expect(words()).toHaveLength(1)
+    expect(screen.queryByText(/юніт/)).toBeNull()
+    doors(true)
+    await happens()
+    await settle()
+    expect(words()).toHaveLength(0)
+    expectKept()
+    expect(screen.getByText(/коштує приблизно 5 юнітів/)).toBeInTheDocument()
+    fireEvent.click(send())
+    await settle()
+    const sent = api.submitTask.mock.calls[1]![1] as FormData
+    expect(sent.get('shown_price_units')).toBe('5')
+  })
+
+  it('in place of the words the form comes by itself, with the comment begun before', async () => {
+    sessionStorage.setItem(
+      'cs_portal_drafts',
+      JSON.stringify({
+        student: '019edaa5-1111-7000-8000-000000000001',
+        tasks: { h1: { note: 'Чи добре?', language: 'eng' } },
+      }),
+    )
+    api.submissions.mockResolvedValue([
+      { ...ATTEMPT, presentation: { state: 'in_progress', reason_code: null }, score: null, verdict: null },
+    ])
+    doors(false)
+    await openStep()
+    expect(field()).toBeNull()
+    expect(api.estimateTask).not.toHaveBeenCalled()
+    doors(true)
+    api.submissions.mockResolvedValue([ATTEMPT])
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await settle()
+    expect(words()).toHaveLength(0)
+    expect(field()).toBeInTheDocument()
+    expect(comment()).toHaveValue('Чи добре?')
+    expect(language()).toHaveValue('eng')
+  })
+
   it('with the next reading of the course: the form, and the comment begun', async () => {
     sessionStorage.setItem(
       'cs_portal_drafts',

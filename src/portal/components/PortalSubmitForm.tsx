@@ -68,7 +68,8 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error' | '
 // A task whose author has not had its criteria composed takes no works yet: the
 // words say so in place of the form. Told of it with work begun, the form stays with
 // the words beside it and may be sent again: the server judges, and takes nothing
-// for a refusal. The comment is kept either way.
+// for a refusal. The comment is kept either way. There is no price meanwhile, on
+// screen or with the work, and no other words about sending but that it is sent.
 export function PortalSubmitForm({
   taskId,
   taskType = null,
@@ -161,7 +162,7 @@ export function PortalSubmitForm({
     setDoors({ closed, inPlace: closed && state === 'idle' && files.length === 0 && note === '' })
     if (!closed && state === 'closed') setState('idle')
   }
-  const estimate = useReviewEstimate(taskId, doors.inPlace ? undefined : work, responseLanguage)
+  const estimate = useReviewEstimate(taskId, closed ? undefined : work, responseLanguage)
   const { refresh: askPrice, retry: askPriceOwed, shown } = estimate
   // The price the server refused as out of date, and the work it was the price of.
   const [outdated, setOutdated] = useState<{
@@ -169,27 +170,22 @@ export function PortalSubmitForm({
     work: typeof work
     language: string | null
   } | null>(null)
-  // Files that cannot be sent have no price.
-  const cost: CostView = unfit
+  // Files that cannot be sent have no price, nor has a task that takes none.
+  const cost: CostView = unfit || closed
     ? { kind: 'nothing' }
     : costView(uiLanguage, estimate.outcome, estimate.last)
   useUnitsWait(cost.kind === 'panel' ? cost.threshold : null, estimate.askAgain)
   // The answer is on its way and charging is known to be on: no sending yet.
   const costGated = cost.kind === 'line' && cost.gated
 
-  const noPrice = estimate.outcome.status === 'closed'
-  const refusedAsClosed = state === 'closed' || noPrice
+  const refusedAsClosed = state === 'closed' || estimate.outcome.status === 'closed'
   const tellClosed = useRef(onClosed)
   useEffect(() => {
     tellClosed.current = onClosed
   }, [onClosed])
-  const closedBefore = useRef(closed)
   useEffect(() => {
-    const opened = closedBefore.current && !closed
-    closedBefore.current = closed
-    if (opened && noPrice) askPrice()
-    else if (refusedAsClosed && !closed) tellClosed.current?.()
-  }, [refusedAsClosed, noPrice, closed, askPrice])
+    if (refusedAsClosed && !closed) tellClosed.current?.()
+  }, [refusedAsClosed, closed])
 
   // The list is a server-side constant, so one fetch per SPA session (the
   // singleton) covers every task the student opens.
@@ -394,6 +390,9 @@ export function PortalSubmitForm({
   const Icon =
     state === 'success' ? CheckCircle2 : state === 'duplicate' ? Info : AlertCircle
 
+  // The server has this work: that is the word about it, whatever the doors are now.
+  const taken = state === 'success' || state === 'duplicate'
+  const takesNone = (closed || refusedAsClosed) && !taken && state !== 'submitting'
   const notYet = 'rounded-xl bg-navy-pale p-4 text-ink'
   if (doors.inPlace) return <p className={notYet}>{t('portal.work.notYet')}</p>
   return (
@@ -504,13 +503,13 @@ export function PortalSubmitForm({
         )}
       </div>
       <div aria-live="polite" className="empty:hidden">
-        {(refusedAsClosed || (closed && state !== 'success')) && state !== 'submitting' && (
+        {takesNone && (
           // Brought into view as the answer to a press alone.
           <p ref={state === 'closed' ? reveal : undefined} className={notYet}>
             {t('portal.work.notYet')}
           </p>
         )}
-        {words && (
+        {words && !takesNone && (
           <div
             ref={isTest ? undefined : reveal}
             className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}
