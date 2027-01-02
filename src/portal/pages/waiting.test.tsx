@@ -9,6 +9,7 @@ import type {
   ReviewStructureV1,
 } from '../types'
 import { PortalApp } from '../App'
+import { translate, type MessageKey } from '../../i18n/translate'
 import { resetPortalLanguages } from '../languages'
 import { usePortalSession } from '../stores/session'
 import { resetSubmissionPolicy } from '../submissionPolicy'
@@ -58,6 +59,7 @@ const UNITS = { balance: 1530, reserved: 0, held: 0, available: 1530, difference
 let units: typeof UNITS
 const OUTLOOK = { reviews_left: null, warning: null, expiring_soon: null, paid_by: 'self', charging_enabled: false }
 let outlook: typeof OUTLOOK
+let policies: object
 
 function course(): PortalMaterialTreeNode {
   const [last] = attempts
@@ -110,7 +112,7 @@ const ROUTES: [RegExp, (id: string) => Answer | Promise<Answer>][] = [
   [/^GET .*\/courses\/r\/materials$/, () => body(course())],
   [/^GET .*\/materials\/\w+$/, () => body({ kind: 'external', url: 'https://example.com/x', slide_urls: null })],
   [/^GET .*\/languages$/, () => body({ items: [{ code: 'eng', name_native: 'English', name_en: 'English' }], total: 1 })],
-  [/^GET .*\/submission-policy$/, () => body({ policies: {} })],
+  [/^GET .*\/submission-policy$/, () => body({ policies })],
   [/^GET .*\/me$/, () => body({ interface_language: null })],
   [/^GET .*\/billing\/outlook$/, () => body(outlook)],
   [
@@ -190,6 +192,7 @@ async function server(url: string, init: RequestInit = {}) {
       if (of instanceof Error) throw of // cut off in the middle
       return structuredClone(of)
     },
+    text: async () => String(of),
   } as Response
 }
 /** No answer at all; the request ends only if the page itself gives it up, in Safari's words. */
@@ -272,6 +275,7 @@ beforeEach(() => {
   task = {}
   units = UNITS
   outlook = OUTLOOK
+  policies = {}
   asked.length = 0
   instead = () => undefined
   visibility = 'visible'
@@ -1094,6 +1098,22 @@ describe('the server was away, and is back', () => {
     expect(times(/materials\/m1$/)).toBe(1)
   })
 
+  // By then its address is known, and the storage it is in is away like the rest.
+  it('the text of a material: not read, then read', async () => {
+    const url = 'https://files.example/n.md'
+    const notes: typeof instead = (request) => {
+      if (/materials\/m1$/.test(request)) return body({ kind: 'file', url, slide_urls: null })
+      return request.endsWith(url) ? body('Нотатки заняття') : undefined
+    }
+    instead = (request) => away(/n\.md$/)(request) ?? notes(request)
+    await open('m1')
+    expect(screen.getByText('Не вдалося завантажити конспект.')).toBeVisible()
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await comeBack(notes)
+    expect(screen.getByText('Нотатки заняття')).toBeVisible()
+    expect(screen.queryByText('Не вдалося завантажити конспект.')).toBeNull()
+  })
+
   it.each<[string, Partial<PortalMaterialItem>, object, () => Element]>([
     [
       'a slide',
@@ -1138,8 +1158,23 @@ describe('the server was away, and is back', () => {
     expect(times(/materials\/h1$/)).toBe(1)
   })
 
+  it('the card of an open course: not read, then read', async () => {
+    usePortalSession.getState().clear()
+    act(() => useServiceStatus.getState().recover()) // from another page, where all was well
+    instead = away(/join\/.*key$/)
+    await openAt(`/${T}/join/key`)
+    const failed = 'Не вдалося завантажити курс. Спробуйте оновити сторінку.'
+    expect(screen.getByText(failed)).toBeVisible()
+    await comeBack()
+    expect(screen.queryByText(failed)).toBeNull()
+    expect(document.getElementById('join-login')).toBeVisible()
+  })
+
   const REVIEWED = () => {
     attempts = [attempt('a', 'reviewed', 60)]
+  }
+  const RULES = () => {
+    policies = { task: { max_bytes: 1000, accept: ['.py'], archive_only: false } }
   }
   const TEST = () => {
     task = { task_type: 'test', test_form: true }
@@ -1162,7 +1197,7 @@ describe('the server was away, and is back', () => {
     ['a review', `${LESSON}/h1`, /submissions\/a$/, REVIEWED, shows('Рецензія на a'), 'Не вдалося завантажити рецензію.'],
     ['the replies', `${LESSON}/h1`, /comments$/, REVIEWED, shows('Репліки до зауважень')],
     ['a test', `${LESSON}/h1`, /\/test$/, TEST, () => expect(screen.getByRole('checkbox', { name: 'а) так' })).toBeVisible(), 'Не вдалося завантажити тест. Оновіть сторінку.'],
-    ['the languages', `${LESSON}/h1`, /languages$/, () => undefined, shows('English')],
+    ['the languages', `${LESSON}/h1`, /languages$/, RULES, shows('English')],
     ['the languages of a test', `${LESSON}/h1`, /languages$/, TEST, shows('English')],
     ['the price', `${LESSON}/h1`, /estimate$/, () => undefined, () => undefined],
     ['the price of a test', `${LESSON}/h1`, /estimate$/, TEST, () => undefined],
@@ -1374,5 +1409,30 @@ describe('the server is slow', () => {
     await pass(30 * MINUTE)
     expect(over).toBe(false)
     expect(times(what)).toBe(1)
+  })
+})
+
+describe('the words agreed on for the waiting', () => {
+  it.each<[MessageKey, string, string]>([
+    [
+      'portal.submit.sent',
+      SENT,
+      'Your work has been sent. A review usually takes a few minutes, or a little longer when there is a lot of work, possibly up to a few dozen minutes. The result will appear here by itself; you can close the page.',
+    ],
+    [
+      'portal.state.phrase.inProgress',
+      IN_REVIEW,
+      'Your work is being reviewed. It usually takes a few minutes, or a little longer when there is a lot of work. The result will appear here by itself; you can close the page.',
+    ],
+    ['portal.attempts.ready', READY, 'The result is ready.'],
+    [
+      'portal.common.slow',
+      'Сервер відповідає довше, ніж звичайно. Зачекайте, будь ласка, ще трохи.',
+      'The server is taking longer than usual to answer. Please wait a little longer.',
+    ],
+    ['portal.youtube.continues', 'Продовжиться з 4:12.', 'It will continue from 4:12.'],
+    ['portal.youtube.fromStart', 'Почати спочатку', 'Start from the beginning'],
+  ])('%s', (key, uk, en) => {
+    expect([translate('uk', key, { time: '4:12' }), translate('en', key, { time: '4:12' })]).toEqual([uk, en])
   })
 })

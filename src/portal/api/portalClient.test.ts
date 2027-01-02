@@ -832,6 +832,7 @@ describe('how long an answer is waited for', () => {
     ['the consent to it', () => portalApi.billingConsent('v1', 'sha')],
     ['a word about a review', () => portalApi.touchReview('s', 'helpful' as never)],
     ['the price of files, which are long on their way', () => portalApi.estimateTask('t')],
+    ['a sign-up', () => portalApi.joinSignup('t', 'k', {} as never)],
     ['the sign-in', () => portalLogin({ tenant_id: 't', login: 'l', password: 'p' })],
   ])('%s: for ever', async (_, call) => {
     await call()
