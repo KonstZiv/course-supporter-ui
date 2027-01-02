@@ -19,6 +19,7 @@ const READ_OR_WATCHED: readonly PortalSourceType[] = [
   'text',
   'web',
   'code',
+  'data',
 ]
 
 export function kindOf(item: Fields): Kind {
@@ -42,6 +43,8 @@ const BY_KIND: Record<Kind, MessageKey> = {
   text: 'portal.lesson.purpose.text',
   web: 'portal.lesson.purpose.web',
   code: 'portal.lesson.purpose.code',
+  // The server gives a data file its purpose; without one no task is known for it.
+  data: 'portal.lesson.purpose.material',
   test: 'portal.lesson.purpose.test',
   homework: 'portal.lesson.purpose.homework',
   project: 'portal.lesson.purpose.project',
@@ -57,7 +60,7 @@ export function purposeOf(item: Fields & Pick<PortalMaterialItem, 'purpose'>): M
 export function purposeAndLength(t: Translate, item: PortalMaterialItem): string {
   const { duration_sec: seconds, question_count: questions, slide_count: slides } = item
   let length: string | null = null
-  if (seconds != null) {
+  if (seconds) {
     length = t('portal.lesson.minutes', { n: Math.max(1, Math.round(seconds / 60)) })
   } else if (questions) length = t('portal.lesson.questions', { count: questions })
   else if (slides) length = t('portal.lesson.slides', { count: slides })

@@ -18,6 +18,7 @@ const TABLE: [string, string | null, string, string, string, string][] = [
   ['material', null, 'text', 'text', 'Текст', 'Text'],
   ['material', null, 'web', 'web', 'Вебсторінка', 'Web page'],
   ['material', null, 'code', 'code', 'Код', 'Code'],
+  ['material', null, 'data', 'data', 'Матеріал', 'Material'],
   ['material', null, 'hologram', 'material', 'Матеріал', 'Material'],
   // A name every object has is not a kind.
   ['material', null, 'constructor', 'material', 'Матеріал', 'Material'],

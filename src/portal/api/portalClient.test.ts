@@ -4,11 +4,36 @@ import {
   doorRefusal,
   portalApi,
   PortalApiError,
+  refusedFiles,
   refusedSignupId,
 } from './portalClient'
 import { RECOVERY_EMAIL_SAVED } from '../signInReturn'
 import { usePortalSession } from '../stores/session'
 import { useServiceStatus } from '../../serviceStatus/store'
+
+describe('refusedFiles', () => {
+  const refused = (body: unknown) => refusedFiles(new PortalApiError(422, 'x', body))
+  const of = (not_opened: unknown) => refused({ detail: { code: 'empty_document', not_opened } })
+  const png = { path: 'a.png', reason: 'forbidden_type', size: 9 }
+
+  it('the files a refusal names', () => {
+    expect(of([png])).toEqual([png])
+  })
+
+  it('what is not a file is left out, the rest stays', () => {
+    const odd = [null, 'a.png', 3, [], {}, { path: 'b.png' }, { path: 1, reason: 'x' }, { path: {}, reason: {} }]
+    expect(of([...odd, png])).toEqual([png])
+  })
+
+  it.each([[null], ['a.png'], [{ path: 'a.png' }], [undefined]])('not a list: %j', (not_opened) => {
+    expect(of(not_opened)).toEqual([])
+  })
+
+  it.each([[null], ['x'], [{ detail: null }], [{ detail: 'x' }]])('no object of a refusal: %j', (body) => {
+    expect(refused(body)).toEqual([])
+    expect(refusedFiles(new Error('x'))).toEqual([])
+  })
+})
 
 describe('portalApi.submitTask (authPost)', () => {
   beforeEach(() => {
