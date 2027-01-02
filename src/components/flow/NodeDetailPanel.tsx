@@ -6,7 +6,7 @@ import { documentsApi } from '../../api/documents'
 import { ApiError } from '../../api/client'
 import { nodesApi } from '../../api/nodes'
 import { StatusBadge } from '../ui/StatusBadge'
-import { Chip } from '../testEditor/Chip'
+import { Chip, type Tone } from '../testEditor/Chip'
 import { testStateChips } from '../../utils/stateVocabulary'
 import { MaterialNameDialog } from './MaterialNameDialog'
 import { MaterialProgressDetail } from './MaterialProgressDetail'
@@ -16,6 +16,9 @@ import { ContactAdmin } from '../ui/ContactAdmin'
 import { DocumentStructureBlock } from './DocumentStructureBlock'
 import { UploadConfirmDialog } from '../ui/UploadConfirmDialog'
 import { ProjectBaseSection } from './ProjectBaseSection'
+import { NodeCriteriaBlock } from './NodeCriteriaBlock'
+import { criteriaSignature, useNodeCriteria } from '../../hooks/useNodeCriteria'
+import { criteriaMark, type CriteriaMark } from '../../utils/criteriaState'
 import { sourceTypeMeta } from '../../utils/sourceTypeIcon'
 import { documentLabel, documentSource } from '../../utils/documentLabel'
 import { asksPurpose, purposeKey } from '../../utils/materialPurpose'
@@ -82,6 +85,13 @@ const TASK_TYPE_KEYS: Record<AssignmentType, MessageKey> = {
   project: 'panel.upload.taskType.project.label',
 }
 
+/** The mark of a task's row for the state of its criteria. */
+const CRITERIA_MARKS: Record<CriteriaMark, { key: MessageKey; tone: Tone }> = {
+  composing: { key: 'panel.criteria.badge.composing', tone: 'navy' },
+  none: { key: 'panel.criteria.badge.none', tone: 'amber' },
+  outdated: { key: 'panel.criteria.badge.outdated', tone: 'neutral' },
+}
+
 /** Which way an arrow moves its material: one place up or down. */
 type Step = -1 | 1
 
@@ -106,6 +116,8 @@ interface NodeDetailPanelProps {
   // header can identify the node — NOT the Final's methodist title (often
   // empty/draft); the edit-view payload does not carry the node title.
   onOpenSummary?: (nodeId: string, nodeTitle: string) => void
+  /** Moves on when a section's description is saved. */
+  descriptionRevision?: number
 }
 
 /** The question before a material's processing is started again. */
@@ -120,7 +132,10 @@ function retryQuestion(
     : t('panel.flow.detail.retryQuestion', { name })
 }
 
-export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
+export function NodeDetailPanel({
+  onOpenSummary,
+  descriptionRevision = 0,
+}: NodeDetailPanelProps = {}) {
   const language = useLanguage()
   const t = useT()
   const tree = useCourseStore((s) => s.tree)
@@ -199,6 +214,19 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
   )
 
   const node = tree && selectedNodeId ? findNode(tree, selectedNodeId) : null
+
+  // Read again only when the tree changes what the criteria depend on: it is
+  // re-read every few seconds while materials are processed.
+  const signature = useMemo(
+    () => (node ? criteriaSignature(node) : ''),
+    [node],
+  )
+  const criteria = useNodeCriteria(
+    node?.id ?? null,
+    signature,
+    descriptionRevision,
+  )
+  const criteriaTasks = criteria.view?.tasks ?? []
 
   const refresh = useCallback(async () => {
     if (!tree) return
@@ -486,7 +514,7 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
   if (!node) return null
 
   return (
-    <div className="w-[380px] bg-white border-l border-canvas-dark/40 flex flex-col h-full overflow-hidden">
+    <div className="w-[380px] bg-white border-l border-canvas-dark/40 flex flex-col h-full overflow-y-auto">
       {/* Header */}
       <div className="p-5 border-b border-canvas-dark/30 flex items-start justify-between">
         <div className="min-w-0 flex-1">
@@ -516,6 +544,15 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
           </button>
         </div>
       )}
+
+      <NodeCriteriaBlock
+        key={node.id}
+        nodeId={node.id}
+        view={criteria.view}
+        read={criteria.read}
+        expectComposing={criteria.expectComposing}
+        context={{ course: tree?.title ?? null, section: node.title ?? null }}
+      />
 
       {/* Upload zone */}
       <div className="p-4 border-b border-canvas-dark/30 space-y-2">
@@ -643,8 +680,9 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
         </div>
       )}
 
-      {/* Materials list */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
+      {/* Materials list. Its least height keeps it usable under what stands
+          above: on a short screen the whole panel scrolls instead. */}
+      <div className="flex-1 min-h-[16rem] overflow-y-auto p-4 space-y-2">
         {node.authored_documents.length === 0 ? (
           <p className="text-ink-muted text-sm text-center py-8">
             {t('panel.flow.detail.noDocuments')}
@@ -683,6 +721,8 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
             const liveJob = workItems.find(
               (j) => j.material_id === mat.id && j.job_state === 'processing',
             )
+            const task = criteriaTasks.find((c) => c.document_id === mat.id)
+            const mark = task ? criteriaMark(task) : null
             return (
               <div key={mat.id} className="space-y-1.5">
                 <div
@@ -730,6 +770,11 @@ export function NodeDetailPanel({ onOpenSummary }: NodeDetailPanelProps = {}) {
                     )}
                     {taskTypeLabel && taskTypeLabel !== meta.label && taskTypeLabel !== purpose && (
                       <Chip tone="neutral">{taskTypeLabel}</Chip>
+                    )}
+                    {mark && (
+                      <Chip tone={CRITERIA_MARKS[mark].tone}>
+                        {t(CRITERIA_MARKS[mark].key)}
+                      </Chip>
                     )}
                     {isTest && (
                       <button

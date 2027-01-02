@@ -20,6 +20,7 @@ import {
   replaceOwnText,
   replaceYamlText,
 } from '../components/testEditor/editorTexts'
+import { ExplanationsCard } from '../components/testEditor/ExplanationsCard'
 import { cardIds } from '../components/testEditor/formParts'
 import { PublishDialog } from '../components/testEditor/PublishDialog'
 import {
@@ -34,6 +35,7 @@ import {
 } from '../components/testEditor/useTestEditor'
 import { useLeaveGuard } from '../hooks/useLeaveGuard'
 import { useActionPrice, type PriceRequest } from '../hooks/useActionPrice'
+import { useTestExplanations } from '../hooks/useTestExplanations'
 import { estimateKeyExplanation } from '../api/billing'
 import { useLanguage } from '../i18n/LanguageContext'
 import {
@@ -146,6 +148,14 @@ export function TestEditorPage() {
     [testId, paidCheck, publishing],
   )
   const publishPrice = useActionPrice(publishPriceRequests)
+
+  // Read anew after a publication and when a check starts or ends, never for
+  // edits of the draft.
+  const checkRunning = saved?.check.state === 'in_progress'
+  const explanations = useTestExplanations(
+    testId,
+    `${saved?.published?.number}:${checkRunning}`,
+  )
 
   const change = useCallback(
     (next: TestDraft, focus: string | null = null) => {
@@ -405,6 +415,20 @@ export function TestEditorPage() {
               onChooseFile={chooseFile}
               onHide={() => setHiding(true)}
             />
+
+            {saved !== null && (
+              <ExplanationsCard
+                key={saved.id}
+                documentId={saved.id}
+                explanations={explanations}
+                unpublishedChanges={saved.unpublished_changes}
+                checkRunning={checkRunning}
+                context={{
+                  course: tree?.title ?? null,
+                  test: draft.title?.trim() || null,
+                }}
+              />
+            )}
 
             {changedSinceCheck && (
               <p className="rounded-lg bg-amber-pale p-3 text-sm text-amber-dark">
