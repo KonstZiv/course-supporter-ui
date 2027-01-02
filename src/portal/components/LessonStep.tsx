@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Loader2, Maximize } from 'lucide-react'
 import { clsx } from 'clsx'
-import { portalApi, PortalApiError } from '../api/portalClient'
+import { portalApi } from '../api/portalClient'
 import type {
   PortalMaterialItem,
   PortalMediaResponse,
@@ -9,6 +9,7 @@ import type {
 } from '../types'
 import type { FullScreen } from '../hooks/useFullScreen'
 import type { TaskView } from '../stores/place'
+import { materialError } from '../materialError'
 import { isUnderReview } from '../presentationPhrases'
 import { newsOf } from '../progress'
 import { kindOf, purposeAndLength, takesWork } from '../purpose'
@@ -16,6 +17,7 @@ import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
 import { PortalTestForm } from './PortalTestForm'
+import { TaskFiles } from './TaskFiles'
 import { TaskWork } from './TaskWork'
 import { useT } from '../../i18n/LanguageContext'
 import type { MessageKey } from '../../i18n/translate'
@@ -148,13 +150,7 @@ export function LessonStep({
         if (active) setMedia(m)
       })
       .catch((err) => {
-        if (!active) return
-        if (err instanceof PortalApiError && err.status === 401) return // centralised
-        setError(
-          err instanceof PortalApiError && err.status === 404
-            ? 'portal.material.unavailable'
-            : 'portal.material.loadFailed',
-        )
+        if (active) setError(materialError(err))
       })
     return () => {
       active = false
@@ -264,7 +260,12 @@ export function LessonStep({
         item={item}
         titleId={titleId}
         about={about}
-        text={content}
+        text={
+          <>
+            {!!item.files?.length && <TaskFiles files={item.files} />}
+            {content}
+          </>
+        }
         courseLanguage={courseLanguage}
         view={view}
         onView={onView}

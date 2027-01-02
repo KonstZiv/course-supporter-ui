@@ -203,9 +203,9 @@ export function PortalMaterialView({
   if (media.kind === 'file') {
     if (!media.url) return <Unrenderable />
     const url = media.url
-    if (item.source_type === 'code') {
+    if (item.source_type === 'code' || item.source_type === 'data') {
       // R7 (task-code-materials): code is download-only — single file and
-      // project archive alike. The URL is presigned with an attachment
+      // project archive alike; so is a data file, whatever its extension. The URL is presigned with an attachment
       // disposition server-side (R3), so no inline render is attempted.
       return (
         <div className="py-4">

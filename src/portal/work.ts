@@ -106,9 +106,17 @@ export function fileProblem(
     return translate(language, 'portal.reason.wholeFile.forbiddenType.what')
   }
   if (files.length > 1) {
-    if (extension === null) return null
-    if (DOCUMENTS.includes(extension)) return translate(language, 'portal.files.documentAlone')
-    if (ARCHIVES.includes(extension)) return translate(language, 'portal.files.archiveAlone')
+    if (extension !== null && DOCUMENTS.includes(extension)) {
+      return translate(language, 'portal.files.documentAlone')
+    }
+    if (extension !== null && ARCHIVES.includes(extension)) {
+      return translate(language, 'portal.files.archiveAlone')
+    }
+    // Several go as an archive, and the server refuses it whole for one such file.
+    if (policy?.max_member_bytes !== undefined && file.size > policy.max_member_bytes) {
+      const max = formatFileSize(language, policy.max_member_bytes)
+      return translate(language, 'portal.files.tooLargeForSeveral', { max })
+    }
   } else if (policy !== null && file.size > policy.max_bytes) {
     const max = formatFileSize(language, policy.max_bytes)
     return translate(language, 'portal.submit.fileTooLarge', { max })
