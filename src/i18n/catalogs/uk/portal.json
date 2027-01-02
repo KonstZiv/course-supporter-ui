@@ -44,6 +44,7 @@
   "portal.invalidLink.becomeStudent": "Як стати студентом",
   "portal.invalidLink.author": "Ви автор курсу? Вхід для авторів — у <app>програмі автора</app>.",
   "portal.common.loading": "Завантаження…",
+  "portal.common.slow": "Сервер відповідає довше, ніж звичайно. Зачекайте, будь ласка, ще трохи.",
   "portal.common.rateLimited": "Забагато спроб. Спробуйте через {minutes} хв.",
   "portal.home.loadFailed": "Не вдалося завантажити курси.",
   "portal.home.defaultName": "Студент",

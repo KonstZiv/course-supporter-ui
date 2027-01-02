@@ -8,6 +8,7 @@ import type {
   RemarkThreads as RemarkThreadsType,
   ReviewStructureV1,
 } from '../types'
+import { useOnRecovery } from '../hooks/useOnRecovery'
 import { formatCount, noteLength } from '../studentNote'
 import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import { MarkdownContent } from './MarkdownContent'
@@ -196,6 +197,9 @@ export function RemarkThreads({
     return () => void requests.current++
   }, [read, remarkItems.length])
   useReviewWait(failure === 'awaited', read)
+  useOnRecovery(() => {
+    if (failure === 'final') void read()
+  })
 
   // Nothing to show yet, but the page is not whole either (`usePlace`).
   if (remarkItems.length > 0 && loading) return <div data-absent hidden />

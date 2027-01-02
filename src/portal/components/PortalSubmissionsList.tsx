@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, ChevronRight, Loader2, RotateCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, RotateCw } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import type {
@@ -8,6 +8,7 @@ import type {
   PortalSubmissionListItem,
   PortalVerdict,
 } from '../types'
+import { useOnRecovery } from '../hooks/useOnRecovery'
 import { useReviewWait } from '../hooks/useReviewWait'
 import {
   attemptDate,
@@ -19,6 +20,7 @@ import {
 import { isOver } from '../progress'
 import { notOpenedCountLabel } from '../rejectionReasons'
 import type { Judged } from '../verdict'
+import { Loading } from './Loading'
 import { PortalReviewDetail } from './PortalReviewDetail'
 import { Score } from './Score'
 import { SessionOver } from './SessionOver'
@@ -161,6 +163,7 @@ export function PortalSubmissionsList({
       ? onceMore || items.some((it) => isUnderReview(it.presentation.state))
       : state === 'failed'
   useReviewWait(waiting && !ended, () => read(true))
+  useOnRecovery(() => void read(state === 'ready'))
 
   return (
     <section className="space-y-3">
@@ -192,12 +195,7 @@ export function PortalSubmissionsList({
         document.body,
       )}
       {ended && <SessionOver />}
-      {state === 'loading' && (
-        <div data-absent className="flex items-center gap-2 text-ink-muted text-sm py-3">
-          <Loader2 size={16} className="animate-spin" />
-          {t('portal.common.loading')}
-        </div>
-      )}
+      {state === 'loading' && <Loading className="py-3 text-sm" />}
       {state === 'failed' && (
         <div className="p-3 rounded-xl bg-coral-pale text-coral text-sm">
           {t('portal.attempts.loadFailed')}

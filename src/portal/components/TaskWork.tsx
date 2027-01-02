@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Loader2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalSubmissionListItem } from '../types'
 import { usePhone } from '../hooks/usePhone'
@@ -10,6 +9,7 @@ import { isDone } from '../progress'
 import { reveal } from '../reveal'
 import { TASK_PARTS, type TaskPart, type TaskView } from '../stores/place'
 import { AttemptResult, ResultBand } from './AttemptResult'
+import { Loading } from './Loading'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { ProjectBaseSection } from './ProjectBaseSection'
@@ -229,10 +229,7 @@ export function TaskWork({
             {t('portal.attempts.loadFailed')}
           </p>
         ) : (
-          <p data-absent className="flex items-center gap-2 py-3 text-sm text-ink-muted">
-            <Loader2 size={16} className="animate-spin" />
-            {t('portal.common.loading')}
-          </p>
+          <Loading className="py-3 text-sm" />
         )}
       </div>
     )

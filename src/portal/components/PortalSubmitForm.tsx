@@ -26,6 +26,7 @@ import { costView, type CostView } from '../reviewCost'
 import { priceGrew } from '../unitsTexts'
 import { UnreadableFiles, workOf } from '../work'
 import { useDraft } from '../hooks/useDraft'
+import { useRetry } from '../hooks/useOnRecovery'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useWork } from '../hooks/useWork'
@@ -160,6 +161,7 @@ export function PortalSubmitForm({
 
   // The list is a server-side constant, so one fetch per SPA session (the
   // singleton) covers every task the student opens.
+  const tries = useRetry(languages.length === 0 || policy === null)
   useEffect(() => {
     let active = true
     getPortalLanguages()
@@ -172,7 +174,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [])
+  }, [tries])
 
   // What the door accepts, for THIS assignment kind (step Д, DD-SP-V). Fails
   // soft exactly like the language list above: a policy that does not arrive
@@ -189,7 +191,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [taskType])
+  }, [taskType, tries])
 
   // D5 gating: a project task whose base EXISTS but is not READY blocks submit
   // (the base is not usable yet). base === null (no base attached) is a DISTINCT

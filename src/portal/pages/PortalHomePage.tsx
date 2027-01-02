@@ -5,6 +5,7 @@ import { usePortalSession } from '../stores/session'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import { PortalHeader } from '../components/PortalHeader'
 import { RecoveryEmailSection } from '../components/RecoveryEmailSection'
+import { useRetry } from '../hooks/useOnRecovery'
 import type { PortalBillingOutlook, PortalCourseListItem } from '../types'
 import {
   useAvailableUnits,
@@ -75,7 +76,9 @@ export function PortalHomePage() {
   const [courses, setCourses] = useState<PortalCourseListItem[] | null>(null)
   const [error, setError] = useState(false)
 
+  const tries = useRetry(error)
   useEffect(() => {
+    setError(false)
     portalApi
       .courses()
       .then(setCourses)
@@ -86,7 +89,7 @@ export function PortalHomePage() {
           setError(true)
         }
       })
-  }, [])
+  }, [tries])
 
   const name = displayName ?? t('portal.home.defaultName')
 

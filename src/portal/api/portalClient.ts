@@ -74,6 +74,21 @@ import type {
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
 
+// A reading with no answer for this long, in milliseconds, has failed. Only a reading:
+// what the student sends is never given up, for sent again it would be paid for again.
+export const READ_LIMIT = 60_000
+const readLimit = () => AbortSignal.timeout?.(READ_LIMIT)
+
+// The server is away: it was not reached, or a reading was given up. Then the page
+// looks for it, and once it is back reads again what it could not (``useOnRecovery``).
+function reportNoAnswer(err: unknown): void {
+  if (err instanceof DOMException && err.name === 'TimeoutError') {
+    useServiceStatus.getState().report('unreachable')
+  } else {
+    reportNetworkError(err)
+  }
+}
+
 export class PortalApiError extends Error {
   constructor(
     public status: number,
@@ -212,7 +227,7 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
     res = await fetch(
       `${BASE_URL}${path}`,
       body === undefined
-        ? undefined
+        ? { signal: readLimit() }
         : {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -220,7 +235,7 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
           },
     )
   } catch (err) {
-    reportNetworkError(err)
+    reportNoAnswer(err)
     throw err
   }
   if (!res.ok) {
@@ -240,10 +255,9 @@ async function publicJson<T>(path: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
-// ``quiet`` — the page asks by itself, again and again. Nothing of it is said, neither
-// that the server is away nor that it is back: then the page is drawn anew. And a
-// session that is over is not ended under the hands of a student who may be writing:
-// the page says so (``SessionOver``), and the next thing they ask for ends it.
+// ``quiet`` — the page asks by itself, again and again. That it had no answer is not
+// said. And a session that is over is not ended under the hands of a student who may be
+// writing: the page says so (``SessionOver``), and the next thing they ask for ends it.
 async function authFetch<T>(
   path: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
@@ -258,11 +272,12 @@ async function authFetch<T>(
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, {
+      signal: init.method === undefined ? readLimit() : undefined,
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${token}` },
     })
   } catch (err) {
-    if (!quiet) reportNetworkError(err)
+    if (!quiet) reportNoAnswer(err)
     throw err
   }
   if (res.status === 401) {
@@ -283,8 +298,13 @@ async function authFetch<T>(
     }
     throw apiError
   }
-  if (!quiet) useServiceStatus.getState().recover()
-  return res.json() as Promise<T>
+  useServiceStatus.getState().recover()
+  try {
+    return (await res.json()) as T
+  } catch (err) {
+    if (!quiet) reportNoAnswer(err) // cut off in the middle
+    throw err
+  }
 }
 
 // Authenticated GET. Attaches the bearer; on 401 clears the session and
@@ -498,7 +518,7 @@ export const portalApi = {
     authGet<PortalBillingOutlook>('/api/v1/portal/billing/outlook'),
   // Public package list and typical review costs (no student token).
   publicNumbers: async (): Promise<PortalPublicNumbers> => {
-    const res = await fetch(`${BASE_URL}/api/v1/public/numbers`)
+    const res = await fetch(`${BASE_URL}/api/v1/public/numbers`, { signal: readLimit() })
     if (!res.ok) throw await parseError(res)
     return res.json() as Promise<PortalPublicNumbers>
   },

@@ -4,6 +4,7 @@ import { RemarkThreads } from './RemarkThreads'
 import { Loader2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi, PortalApiError } from '../api/portalClient'
+import { useOnRecovery } from '../hooks/useOnRecovery'
 import type {
   FeedbackTouch,
   FeedbackValue,
@@ -292,6 +293,9 @@ export function PortalReviewDetail({
     return () => void requests.current++
   }, [read, reviewed])
   useReviewWait(failure === 'awaited', read)
+  useOnRecovery(() => {
+    if (failure === 'final') void read()
+  })
 
   if (!reviewed) {
     // One branch for the four states that have no review to show. The sentence

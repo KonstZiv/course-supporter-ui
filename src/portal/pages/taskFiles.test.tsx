@@ -36,6 +36,7 @@ vi.mock('../languages', () => ({
 import { PortalApp } from '../App'
 import { PortalApiError } from '../api/portalClient'
 import { usePortalSession } from '../stores/session'
+import { useServiceStatus } from '../../serviceStatus/store'
 
 const T = '019eda80-67ea-7060-b4c4-9dc85761690e'
 const CSV = { id: 'f1', label: 'Смуги поля', filename: 'field_bands.csv' }
@@ -278,5 +279,41 @@ describe('a data file with no task before it', () => {
       'https://files.example/a.txt?s=1',
     )
     expect(document.querySelector('iframe')).toBeNull()
+  })
+})
+
+describe('the server was away, and is back', () => {
+  const comeBack = async () => {
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await act(async () => useServiceStatus.getState().recover())
+  }
+
+  it('the files of a task the author has added meanwhile, and its text not read then, are on the page', async () => {
+    given(step('h1'))
+    api.material.mockRejectedValue(new TypeError('Failed to fetch'))
+    await openStep('h1')
+    expect(screen.getByText('Не вдалося завантажити матеріал.')).toBeVisible()
+    given(step('h1', { files: [CSV, JSON_] }))
+    api.material.mockImplementation((id: string) => Promise.resolve(media(id)))
+    await comeBack()
+    await waitFor(() => expect(taskText()).toBeVisible(), { timeout: 3000 })
+    expect(screen.queryByText('Не вдалося завантажити матеріал.')).toBeNull()
+    expect(download('field_bands.csv')).toBeVisible()
+    expect(download('points.json')).toBeVisible()
+  })
+
+  it('a file not had then: nothing is fetched unasked, the next press brings it', async () => {
+    given(step('h1', { files: [CSV] }))
+    await openStep('h1')
+    api.material.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fireEvent.click(download('field_bands.csv'))
+    await waitFor(() => expect(lineOf('field_bands.csv')).toHaveTextContent('Не вдалося завантажити матеріал.'))
+    const reread = api.courseMaterials.mock.calls.length
+    await comeBack()
+    await waitFor(() => expect(api.courseMaterials.mock.calls.length).toBeGreaterThan(reread), { timeout: 3000 })
+    expect(fetched).toEqual([])
+    fireEvent.click(download('field_bands.csv'))
+    await waitFor(() => expect(fetched).toHaveLength(1))
+    expect(lineOf('field_bands.csv')).not.toHaveTextContent('Не вдалося завантажити матеріал.')
   })
 })

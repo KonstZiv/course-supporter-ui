@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Loader2, Maximize } from 'lucide-react'
+import { Maximize } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi } from '../api/portalClient'
 import type {
@@ -8,11 +8,13 @@ import type {
   PortalSubmissionListItem,
 } from '../types'
 import type { FullScreen } from '../hooks/useFullScreen'
+import { useRetry } from '../hooks/useOnRecovery'
 import type { TaskView } from '../stores/place'
 import { materialError } from '../materialError'
 import { isUnderReview } from '../presentationPhrases'
 import { newsOf } from '../progress'
 import { kindOf, purposeAndLength, takesWork } from '../purpose'
+import { Loading } from './Loading'
 import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
@@ -138,6 +140,7 @@ export function LessonStep({
     if (opened.current) titleRef.current?.focus({ preventScroll: true })
   }, [])
 
+  const tries = useRetry(error !== null)
   useEffect(() => {
     if (!hasContent) return
     let active = true
@@ -154,7 +157,7 @@ export function LessonStep({
     return () => {
       active = false
     }
-  }, [item.id, hasContent])
+  }, [item.id, hasContent, tries])
 
   const opensFirst = media !== null && item.kind === 'material' && item.opened === false
   useEffect(() => {
@@ -220,17 +223,13 @@ export function LessonStep({
   const content = hasContent && (
     <div className={clsx('mt-5', isVideo && 'max-lg:contents')}>
       {media === null && !error && (
-        <div
-          data-absent
+        <Loading
           className={clsx(
-            'flex items-center justify-center gap-2 text-ink-muted py-12',
+            'flex flex-col items-center justify-center px-5 py-12 text-center',
             // The video's own place, so that it does not push the name down.
             isVideo && `${VIDEO_FIRST} max-lg:aspect-video`,
           )}
-        >
-          <Loader2 size={18} className="animate-spin" />
-          {t('portal.common.loading')}
-        </div>
+        />
       )}
       {error && (
         <div

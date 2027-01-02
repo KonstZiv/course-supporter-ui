@@ -12,9 +12,11 @@ import { PortalApp } from '../App'
 import { resetPortalLanguages } from '../languages'
 import { usePortalSession } from '../stores/session'
 import { resetSubmissionPolicy } from '../submissionPolicy'
+import { useServiceStatus } from '../../serviceStatus/store'
 
-// What the student sees while they wait: for a review on its way. The whole portal
-// with its own client; only `fetch` is played, and the clock is turned by hand.
+// What the student sees while they wait: for a review on its way, for a server that
+// is slow, and for one that was away. The whole portal with its own client; only
+// `fetch` is played, and the clock is turned by hand.
 
 const T = '019eda80-67ea-7060-b4c4-9dc85761690e'
 const LESSON = `/${T}/courses/r/lessons/n1`
@@ -52,6 +54,10 @@ const STRUCTURE = {
 // What the server has; a test changes it, and the page is to find out.
 let attempts: PortalSubmissionListItem[]
 let task: Partial<PortalMaterialItem>
+const UNITS = { balance: 1530, reserved: 0, held: 0, available: 1530, difference: 0, next_expiry: null }
+let units: typeof UNITS
+const OUTLOOK = { reviews_left: null, warning: null, expiring_soon: null, paid_by: 'self', charging_enabled: false }
+let outlook: typeof OUTLOOK
 
 function course(): PortalMaterialTreeNode {
   const [last] = attempts
@@ -106,7 +112,7 @@ const ROUTES: [RegExp, (id: string) => Answer | Promise<Answer>][] = [
   [/^GET .*\/languages$/, () => body({ items: [{ code: 'eng', name_native: 'English', name_en: 'English' }], total: 1 })],
   [/^GET .*\/submission-policy$/, () => body({ policies: {} })],
   [/^GET .*\/me$/, () => body({ interface_language: null })],
-  [/^GET .*\/billing\/outlook$/, () => body({ reviews_left: null, warning: null, expiring_soon: null, paid_by: 'self' })],
+  [/^GET .*\/billing\/outlook$/, () => body(outlook)],
   [
     /^GET .*\/test$/,
     () =>
@@ -128,6 +134,32 @@ const ROUTES: [RegExp, (id: string) => Answer | Promise<Answer>][] = [
         basis: 'typical',
         paid_by: 'self',
       }),
+  ],
+  [/^GET .*\/health$/, () => body({})],
+  [/^GET .*\/portal\/courses$/, () => body([{ id: 'r', title: 'Python Starter' }])],
+  [/^GET .*\/billing\/balance$/, () => body(units)],
+  [/^GET .*\/billing\/packages$/, () => body({ packages: [], purchase: { open: false, reason: null } })],
+  [/^GET .*\/billing\/statement/, () => body({ items: [], next_cursor: null })],
+  [
+    /^GET .*\/public\/numbers$/,
+    () =>
+      body({
+        contract_version: 1,
+        packages: [
+          { id: 'p', units: 500, price_minor: 999, currency: 'EUR', validity_months: 6, tax_mode: 'exclusive' },
+        ],
+        review_cost: {
+          homework: {
+            status: 'ready',
+            actual: { min: 44, typical: 72, max: 163 },
+            smallest_package_reviews: { low: 2, typical: 4, high: 7 },
+          },
+        },
+      }),
+  ],
+  [
+    /^GET .*\/join\/.*key$/,
+    () => body({ course_id: 'r', course_title: 'Курс', author_name: 'А', languages: ['ukr'], terms_version: 'v1' }),
   ],
   [/^POST .*submissions$/, () => body({ submission_id: 'new', status: 'received', duplicate: false })],
 ]
@@ -154,8 +186,21 @@ async function server(url: string, init: RequestInit = {}) {
     ok: status < 400,
     status,
     headers: new Headers(),
-    json: async () => structuredClone(of),
+    json: async () => {
+      if (of instanceof Error) throw of // cut off in the middle
+      return structuredClone(of)
+    },
   } as Response
+}
+/** No answer at all; the request ends only if the page itself gives it up. */
+const silence = (signal?: AbortSignal | null) =>
+  new Promise<Answer>((_, reject) =>
+    signal?.addEventListener('abort', () => reject(signal.reason as Error)),
+  )
+/** The server is away for these requests. */
+const away = (what: RegExp) => (request: string) => {
+  if (what.test(request)) throw new TypeError('Failed to fetch')
+  return undefined
 }
 /** An answer given when the test says. */
 function later() {
@@ -175,15 +220,17 @@ const turn = (to: DocumentVisibilityState) =>
 const widthBefore = window.innerWidth
 const PHONE = 390
 const WIDE = 1280
-async function open(step = 'h1', width = WIDE) {
+async function openAt(address: string, width = WIDE) {
   window.innerWidth = width
   const router = createMemoryRouter([{ path: '*', element: <PortalApp /> }], {
-    initialEntries: [`${LESSON}/${step}`],
+    initialEntries: [address],
   })
   render(<RouterProvider router={router} />)
   for (let i = 0; i < 5; i++) await pass()
   return router
 }
+
+const open = (step = 'h1', width = WIDE) => openAt(`${LESSON}/${step}`, width)
 
 const row = (id: string) => screen.getByText(`${id}.py`, { selector: 'li *' }).closest('li')!
 const inList = (words: string) => {
@@ -221,11 +268,19 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   attempts = []
   task = {}
+  units = UNITS
+  outlook = OUTLOOK
   asked.length = 0
   instead = () => undefined
   visibility = 'visible'
   Object.defineProperty(document, 'visibilityState', { get: () => visibility, configurable: true })
   vi.stubGlobal('fetch', vi.fn(server))
+  // By the same clock as the rest.
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const limit = new AbortController()
+    setTimeout(() => limit.abort(new DOMException('signal timed out', 'TimeoutError')), ms)
+    return limit.signal
+  })
   resetPortalLanguages()
   resetSubmissionPolicy()
   usePortalSession.getState().setSession({
@@ -239,6 +294,7 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'visibilityState')
   window.innerWidth = widthBefore
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -407,7 +463,7 @@ describe('while a work is under review the list is read again', () => {
     expect(usePortalSession.getState().token).toBeNull()
   })
 
-  it('the server is said to be away: an answer that came quietly does not draw the page anew', async () => {
+  it('the server is said to be away: an answer that came quietly says it is back, the page stays', async () => {
     attempts = [attempt('b', 'in_progress')]
     await open()
     choose()
@@ -419,7 +475,10 @@ describe('while a work is under review the list is read again', () => {
     const file = screen.getByText('next.py')
     expect(screen.getByTestId('service-status-banner')).toBeVisible()
     await pass(10 * SECOND)
+    await pass()
     expect(times(LIST)).toBe(2)
+    expect(times(/health$/)).toBe(0)
+    expect(screen.queryByTestId('service-status-banner')).toBeNull()
     expect(file).toBeInTheDocument()
   })
 
@@ -864,5 +923,410 @@ describe('the words while the work is checked', () => {
     expect(inList(READY)).toBeVisible()
     expect(box).toBeChecked()
     expect(counter()).toBe('Заняття пройдено, вітаємо!')
+  })
+})
+
+describe('the server was away, and is back', () => {
+  const banner = () => screen.queryByTestId('service-status-banner')
+  /** The page looks for the server by itself every 15 seconds. */
+  const comeBack = async () => {
+    expect(banner()).not.toBeNull()
+    instead = () => undefined
+    await pass(16 * SECOND)
+    await pass(2 * SECOND)
+    for (let i = 0; i < 5; i++) await pass()
+    expect(banner()).toBeNull()
+  }
+
+  it('a work not sent: the files, the comment, the language and the reason stay, the rest is read anew', async () => {
+    attempts = [attempt('a', 'not_opened')]
+    await open()
+    choose()
+    fireEvent.change(screen.getByLabelText('Коментар'), { target: { value: 'мій коментар' } })
+    fireEvent.change(screen.getByLabelText('Мова рецензії'), { target: { value: 'eng' } })
+    await pass()
+    const page = screen.getByRole('main')
+    instead = away(/^POST .*submissions$/)
+    await send()
+    const reason = screen.getByText(/^Не вдалося надіслати/)
+    await comeBack()
+    expect(screen.getByRole('main')).toBe(page)
+    expect(reason).toBeVisible()
+    expect(screen.getByText('next.py')).toBeVisible()
+    expect(screen.getByLabelText('Коментар')).toHaveValue('мій коментар')
+    expect(screen.getByLabelText('Мова рецензії')).toHaveValue('eng')
+    expect(screen.getByRole('button', { name: 'Надіслати на перевірку' })).toBeEnabled()
+    expect(times(LIST)).toBe(2)
+    expect(times(COURSE)).toBe(2)
+    await send()
+    expect(times(/^POST .*submissions$/)).toBe(2)
+  })
+
+  it('a list not read: the files and the comment stay, the list is read', async () => {
+    attempts = [attempt('a', 'not_opened')]
+    await open()
+    choose()
+    fireEvent.change(screen.getByLabelText('Коментар'), { target: { value: 'мій коментар' } })
+    await pass()
+    const page = screen.getByRole('main')
+    instead = away(/./)
+    await refresh()
+    expect(inList('Не вдалося завантажити спроби.')).toBeVisible()
+    await comeBack()
+    expect(screen.getByRole('main')).toBe(page)
+    expect(screen.getByText('next.py')).toBeVisible()
+    expect(screen.getByLabelText('Коментар')).toHaveValue('мій коментар')
+    expect(inList('Не вдалося завантажити спроби.')).toBeNull()
+    expect(row('a')).toBeVisible()
+    await send()
+    expect(times(/^POST .*submissions$/)).toBe(1)
+  })
+
+  it('read anew and not had: what was on the page stays', async () => {
+    attempts = [attempt('a', 'not_opened')]
+    await open()
+    const line = row('a')
+    act(() => useServiceStatus.getState().report('unreachable'))
+    instead = (request) =>
+      LIST.test(request) || COURSE.test(request) ? { status: 500, body: null } : undefined
+    await pass(16 * SECOND)
+    await pass(2 * SECOND)
+    await pass()
+    expect([times(LIST), times(COURSE)]).toEqual([2, 2])
+    expect(line).toBeVisible()
+    expect(screen.queryByText(/^Не вдалося завантажити/)).toBeNull()
+  })
+
+  it('a list that had no answer all the while, and has none now: said', async () => {
+    instead = (request, signal) => (LIST.test(request) ? silence(signal) : undefined)
+    await open()
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await pass(14 * SECOND)
+    instead = (request) => (LIST.test(request) ? { status: 500, body: null } : undefined)
+    await pass(2 * SECOND)
+    await pass(2 * SECOND)
+    await pass()
+    expect(times(LIST)).toBe(2)
+    expect(inList('Не вдалося завантажити спроби.')).toBeVisible()
+  })
+
+  it('a list cut off in the middle: as one not read', async () => {
+    attempts = [attempt('a', 'not_opened')]
+    await open()
+    instead = (request) => (LIST.test(request) ? body(new TypeError('network error')) : undefined)
+    await refresh()
+    expect(inList('Не вдалося завантажити спроби.')).toBeVisible()
+    await comeBack()
+    expect(row('a')).toBeVisible()
+  })
+
+  it('a work on its way all the while: it goes on, and its answer counts', async () => {
+    await open()
+    choose()
+    await pass()
+    const door = later()
+    instead = (request) => (/^POST .*submissions$/.test(request) ? door.answer : undefined)
+    await send()
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await pass(16 * SECOND)
+    await pass(2 * SECOND)
+    expect(banner()).toBeNull()
+    attempts = [attempt('new', 'in_progress')]
+    await door.give(body({ submission_id: 'new', status: 'received', duplicate: false }))
+    await pass()
+    expect(times(/^POST .*submissions$/)).toBe(1)
+    expect(screen.getByText(SENT)).toBeVisible()
+    expect(row('new')).toHaveTextContent('На перевірці')
+  })
+
+  it('a work that did arrive, its answer lost on the way: the list shows it', async () => {
+    await open()
+    choose()
+    await pass()
+    attempts = [attempt('arrived', 'in_progress')]
+    instead = away(/^POST .*submissions$/)
+    await send()
+    await comeBack()
+    expect(row('arrived')).toHaveTextContent('На перевірці')
+  })
+
+  it('a reply not sent stays as it was written', async () => {
+    attempts = [attempt('a', 'reviewed', 60)]
+    await open()
+    await pass()
+    fireEvent.click(screen.getByRole('button', { name: 'Написати Ментору' }))
+    const reply = screen.getByLabelText('Ваше запитання чи думка')
+    fireEvent.change(reply, { target: { value: 'Я мав на увазі' } })
+    instead = away(/^POST .*comments$/)
+    fireEvent.submit(reply.closest('form')!)
+    await pass()
+    await comeBack()
+    expect(reply).toBeInTheDocument()
+    expect(reply).toHaveValue('Я мав на увазі')
+  })
+
+  it('the ticks of a test stay', async () => {
+    task = { task_type: 'test', test_form: true }
+    await open()
+    const box = screen.getByRole('checkbox', { name: 'а) так' })
+    fireEvent.click(box)
+    instead = away(/^POST .*submissions$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати відповіді' }))
+    await pass()
+    await comeBack()
+    expect(box).toBeInTheDocument()
+    expect(box).toBeChecked()
+  })
+
+  it('a video that plays is not begun anew', async () => {
+    instead = (request) =>
+      /materials\/m1$/.test(request)
+        ? body({ kind: 'file', url: 'https://files.example/a.mp4', slide_urls: null })
+        : undefined
+    task = { kind: 'material', source_type: 'video', task_type: null }
+    await open('m1')
+    const link = screen.getByRole('link', { name: 'Відкрити / Завантажити' })
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await comeBack()
+    expect(link).toBeInTheDocument()
+    expect(times(/materials\/m1$/)).toBe(1)
+  })
+
+  const REVIEWED = () => {
+    attempts = [attempt('a', 'reviewed', 60)]
+  }
+  const TEST = () => {
+    task = { task_type: 'test', test_form: true }
+  }
+  const PAID = () => {
+    outlook = { ...outlook, paid_by: 'author' }
+  }
+  const CHARGED = () => {
+    outlook = { ...outlook, charging_enabled: true }
+  }
+  const NO_UNITS = () => {
+    CHARGED()
+    units = { ...units, balance: 0, available: 0 }
+  }
+  const shows = (words: string | RegExp) => () =>
+    expect(screen.getAllByText(words)[0]).toBeVisible()
+  it.each<[string, string, RegExp, () => void, () => void, string?]>([
+    ['the material', `${LESSON}/m1`, /materials\/m1$/, () => undefined, shows('Відкрити / Завантажити'), 'Не вдалося завантажити матеріал.'],
+    ['the attempts', `${LESSON}/h1`, LIST, REVIEWED, () => expect(row('a')).toBeVisible(), 'Не вдалося завантажити спроби.'],
+    ['a review', `${LESSON}/h1`, /submissions\/a$/, REVIEWED, shows('Рецензія на a'), 'Не вдалося завантажити рецензію.'],
+    ['the replies', `${LESSON}/h1`, /comments$/, REVIEWED, shows('Репліки до зауважень')],
+    ['a test', `${LESSON}/h1`, /\/test$/, TEST, () => expect(screen.getByRole('checkbox', { name: 'а) так' })).toBeVisible(), 'Не вдалося завантажити тест. Оновіть сторінку.'],
+    ['the languages', `${LESSON}/h1`, /languages$/, () => undefined, shows('English')],
+    ['the languages of a test', `${LESSON}/h1`, /languages$/, TEST, shows('English')],
+    ['the price', `${LESSON}/h1`, /estimate$/, () => undefined, () => undefined],
+    ['the price of a test', `${LESSON}/h1`, /estimate$/, TEST, () => undefined],
+    ['the rules of sending', `${LESSON}/h1`, /policy$/, () => undefined, () => undefined],
+    ['who pays', `/${T}/courses/r`, /outlook$/, PAID, () => expect(screen.queryByRole('link', { name: 'Юніти' })).toBeNull()],
+    ['the units, among my courses', `/${T}/home`, /balance$/, CHARGED, shows(/^Доступно 1.?530 юнітів/)],
+    ['how long they last', `/${T}/home`, /outlook$/, CHARGED, shows(/^Доступно 1.?530 юнітів/)],
+    ['what a review costs', `/${T}/home`, /(public\/numbers|portal\/courses)$/, NO_UNITS, shows(/^Перевірки робіт платні\. Одна перевірка зазвичай коштує 72 юніти/)],
+    ['my courses', `/${T}/home`, /portal\/courses$/, () => undefined, shows('Python Starter'), 'Не вдалося завантажити курси.'],
+    ['the spare address', `/${T}/home`, /\/me$/, () => undefined, () => expect(screen.queryByText('Не вдалося завантажити стан резервної пошти.')).toBeNull(), 'Не вдалося завантажити стан резервної пошти.'],
+    ['the units', `/${T}/billing`, /billing\/(balance|packages|statement)/, () => undefined, () => expect(screen.getAllByText(/1.?530/)[0]).toBeVisible(), undefined],
+  ])('not read then, read now: %s', async (_, address, what, before, after, failure) => {
+    before()
+    instead = away(what)
+    await openAt(address)
+    await pass()
+    const asked = times(what)
+    if (failure) expect(screen.getAllByText(failure)[0]).toBeVisible()
+    instead = () => undefined
+    // The answers of the others call the server back before the page looks for it.
+    await pass(16 * SECOND)
+    await pass(10 * SECOND)
+    await pass(2 * SECOND)
+    for (let i = 0; i < 5; i++) await pass()
+    after()
+    expect(times(what)).toBeGreaterThan(asked)
+    if (failure) expect(screen.queryByText(failure)).toBeNull()
+  })
+
+  it.each<[string, () => Answer]>([
+    ['out of order', () => ({ status: 502, body: null })],
+    ['cut off', () => { throw new TypeError('Failed to fetch') }],
+  ])('one address %s, the others answering: the page stays, and is read now and then', async (_, broken) => {
+    attempts = [attempt('a', 'not_opened')]
+    instead = (request) => (/languages$/.test(request) ? broken() : undefined)
+    await open()
+    choose()
+    fireEvent.change(screen.getByLabelText('Коментар'), { target: { value: 'мій коментар' } })
+    await pass()
+    const page = screen.getByRole('main')
+    const line = row('a')
+    const file = screen.getByText('next.py')
+    for (let i = 0; i < 12; i++) await pass(5 * SECOND)
+    expect(screen.getByRole('main')).toBe(page)
+    expect(row('a')).toBe(line)
+    expect(file).toBeInTheDocument()
+    expect(screen.getByLabelText('Коментар')).toHaveValue('мій коментар')
+    expect(times(/languages$/)).toBeGreaterThan(2)
+    expect(times(/languages$/)).toBeLessThan(6)
+    // The longer it lasts, the less often.
+    for (let i = 0; i < 12 * 30; i++) await pass(5 * SECOND)
+    for (const what of [/languages$/, LIST, COURSE]) expect(times(what)).toBeLessThan(24)
+    instead = () => undefined
+    for (let i = 0; i < 12 * 3; i++) await pass(5 * SECOND)
+    expect(screen.getByRole('option', { name: 'English' })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toBe(page)
+  })
+
+  it('away again and again, each time for long: read at once each time', async () => {
+    attempts = [attempt('a', 'not_opened')]
+    await open()
+    for (let n = 1; n <= 4; n++) {
+      instead = away(LIST)
+      await refresh()
+      await comeBack()
+      expect(row('a')).toBeVisible()
+      await pass(5 * MINUTE)
+    }
+  })
+
+  it('the course itself: not read, then read', async () => {
+    instead = (request) => (COURSE.test(request) ? { status: 502, body: null } : undefined)
+    await openAt(`/${T}/courses/r`)
+    await comeBack()
+    expect(screen.getByRole('heading', { level: 1, name: 'Python Starter' })).toBeVisible()
+  })
+
+  it('what is typed on the page of an open course stays', async () => {
+    usePortalSession.getState().clear()
+    await openAt(`/${T}/join/key`)
+    const login = document.getElementById('join-login')!
+    fireEvent.change(login, { target: { value: 'olena' } })
+    act(() => useServiceStatus.getState().report('unreachable'))
+    await comeBack()
+    expect(login).toBeInTheDocument()
+    expect(login).toHaveValue('olena')
+  })
+})
+
+describe('the server is slow', () => {
+  const SLOW = 'Сервер відповідає довше, ніж звичайно. Зачекайте, будь ласка, ще трохи.'
+  const TEST = () => {
+    task = { task_type: 'test', test_form: true }
+  }
+  const NOTES = () => {
+    const url = 'https://files.example/n.md'
+    instead = (request, signal) =>
+      /materials\/m1$/.test(request)
+        ? body({ kind: 'file', url, slide_urls: null })
+        : request.endsWith(url)
+          ? silence(signal)
+          : undefined
+  }
+  const quiet = (what: RegExp) => () => {
+    instead = (request, signal) => (what.test(request) ? silence(signal) : undefined)
+  }
+  const both = (...all: (() => void)[]) => () => all.forEach((one) => one())
+
+  it.each<[string, string, () => void, string]>([
+    ['the course', `/${T}/courses/r`, quiet(COURSE), 'Не вдалося завантажити матеріали курсу.'],
+    ['the lesson', `${LESSON}/m1`, quiet(COURSE), 'Не вдалося завантажити матеріали курсу.'],
+    ['the attempts', `${LESSON}/h1`, quiet(LIST), 'Не вдалося завантажити спроби.'],
+    ['the material', `${LESSON}/m1`, quiet(/materials\/m1$/), 'Не вдалося завантажити матеріал.'],
+    ['the text of a material', `${LESSON}/m1`, NOTES, 'Не вдалося завантажити конспект.'],
+    ['a test', `${LESSON}/h1`, both(TEST, quiet(/\/test$/)), 'Не вдалося завантажити тест. Оновіть сторінку.'],
+  ])('%s: said after 10 seconds, given up after a minute', async (_, address, before, failure) => {
+    before()
+    await openAt(address)
+    await pass(9 * SECOND)
+    expect(screen.queryByText(SLOW)).toBeNull()
+    await pass(SECOND)
+    const said = screen.getByText(SLOW)
+    expect(said).toBeVisible()
+    expect(said).toHaveAttribute('role', 'status')
+    await pass(49 * SECOND)
+    expect(said).toBeVisible()
+    await pass(SECOND)
+    expect(screen.queryByText(SLOW)).toBeNull()
+    expect(screen.getByText(failure)).toBeVisible()
+    // A server silent for so long is away; the storage of the files is not it.
+    expect(screen.queryByTestId('service-status-banner') === null).toBe(before === NOTES)
+  })
+
+  it('cut off in the middle of a reading, back after it was given up: read by itself', async () => {
+    attempts = [attempt('a', 'not_opened')]
+    await open()
+    choose()
+    await pass()
+    instead = (_, signal) => silence(signal)
+    await refresh()
+    await pass(60 * SECOND)
+    expect(inList('Не вдалося завантажити спроби.')).toBeVisible()
+    await pass(10 * SECOND)
+    instead = () => undefined
+    await pass(6 * SECOND)
+    await pass(2 * SECOND)
+    for (let i = 0; i < 5; i++) await pass()
+    expect(row('a')).toBeVisible()
+    expect(screen.queryByTestId('service-status-banner')).toBeNull()
+    expect(screen.getByText('next.py')).toBeVisible()
+  })
+
+  it('an answer after all: the word goes', async () => {
+    const slow = later()
+    instead = (request) => (COURSE.test(request) ? slow.answer : undefined)
+    await openAt(`/${T}/courses/r`)
+    await pass(30 * SECOND)
+    expect(screen.getByText(SLOW)).toBeVisible()
+    await slow.give(body(course()))
+    expect(screen.queryByText(SLOW)).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Python Starter' })).toBeVisible()
+  })
+
+  it.each<[string, () => void, () => Promise<void>, RegExp]>([
+    [
+      'a work',
+      () => undefined,
+      async () => {
+        choose()
+        await send()
+      },
+      /^POST .*submissions$/,
+    ],
+    [
+      'the answers of a test',
+      TEST,
+      async () => {
+        fireEvent.click(screen.getByRole('checkbox', { name: 'а) так' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Надіслати відповіді' }))
+        await pass()
+      },
+      /^POST .*test-submissions$/,
+    ],
+    [
+      'a reply',
+      () => {
+        attempts = [attempt('a', 'reviewed', 60)]
+      },
+      async () => {
+        await pass()
+        fireEvent.click(screen.getByRole('button', { name: 'Написати Ментору' }))
+        const reply = screen.getByLabelText('Ваше запитання чи думка')
+        fireEvent.change(reply, { target: { value: 'Чому?' } })
+        fireEvent.submit(reply.closest('form')!)
+        await pass()
+      },
+      /^POST .*comments$/,
+    ],
+  ])('%s on its way is never given up', async (_, before, sendIt, what) => {
+    before()
+    await open()
+    let over = false
+    instead = (request, signal) => {
+      if (!what.test(request)) return undefined
+      return silence(signal).finally(() => (over = true))
+    }
+    await sendIt()
+    expect(times(what)).toBe(1)
+    await pass(30 * MINUTE)
+    expect(over).toBe(false)
+    expect(times(what)).toBe(1)
   })
 })

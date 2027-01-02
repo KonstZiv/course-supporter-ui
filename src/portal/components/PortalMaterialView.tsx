@@ -3,7 +3,10 @@ import { Download, ExternalLink } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalMediaResponse } from '../types'
 import type { FullScreen } from '../hooks/useFullScreen'
+import { READ_LIMIT } from '../api/portalClient'
+import { useRetry } from '../hooks/useOnRecovery'
 import { kindOf, purposeOf } from '../purpose'
+import { Loading } from './Loading'
 import { MarkdownContent } from './MarkdownContent'
 import { MaterialFrame } from './MaterialFrame'
 import { MediaFile } from './MediaFile'
@@ -75,9 +78,11 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
     | { status: 'ready'; text: string }
     | { status: 'error' }
   >({ status: 'loading' })
+  const tries = useRetry(state.status === 'error')
 
   useEffect(() => {
     const controller = new AbortController()
+    const limit = window.setTimeout(() => controller.abort(new Error('no answer')), READ_LIMIT)
     setState({ status: 'loading' })
     fetch(url, { signal: controller.signal })
       .then((res) => {
@@ -89,15 +94,12 @@ function MarkdownMaterial({ url, framed }: { url: string; framed: Framed }) {
         if (err instanceof DOMException && err.name === 'AbortError') return
         setState({ status: 'error' })
       })
+      .finally(() => window.clearTimeout(limit))
     return () => controller.abort()
-  }, [url])
+  }, [url, tries])
 
   if (state.status === 'loading') {
-    return (
-      <p data-absent className="text-ink-muted py-8 text-center">
-        {t('portal.material.notesLoading')}
-      </p>
-    )
+    return <Loading className="py-8" words="portal.material.notesLoading" />
   }
   if (state.status === 'error') {
     return (

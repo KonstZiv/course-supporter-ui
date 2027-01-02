@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AlertCircle, BookOpen, CheckCircle2, Loader2 } from 'lucide-react'
+import { AlertCircle, BookOpen, CheckCircle2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useT } from '../../i18n/LanguageContext'
 import { PublicPage } from './PublicPage'
@@ -62,17 +62,6 @@ export function FormSuccess({ children, className }: { children: ReactNode; clas
     >
       <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
       <span>{children}</span>
-    </div>
-  )
-}
-
-/** The page is being loaded. */
-export function Loading() {
-  const t = useT()
-  return (
-    <div className="flex items-center gap-2 text-ink-muted text-sm">
-      <Loader2 size={16} className="animate-spin" />
-      {t('portal.common.loading')}
     </div>
   )
 }

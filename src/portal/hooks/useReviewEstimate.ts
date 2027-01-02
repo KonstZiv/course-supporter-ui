@@ -3,6 +3,7 @@ import { doorRefusal, portalApi, PortalApiError, refusedFiles } from '../api/por
 import { useLanguage } from '../../i18n/LanguageContext'
 import type { Language } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
+import { useOnRecovery } from './useOnRecovery'
 import { shortfallEstimate, type EstimateOutcome } from '../reviewCost'
 import type { PortalPriceChanged, PortalReviewEstimate, PortalUnitsShortfall } from '../types'
 import { failureOf } from './useReviewWait'
@@ -43,7 +44,7 @@ interface EstimateState {
  * settled its own, and quietly: what is on screen stands until there is an answer,
  * and if there is none. An old price is safe to send, for the server takes no more
  * than it. ``retry`` refreshes what could not be had, if asking again may help; so
- * does the tab coming back into view.
+ * do the tab coming back into view and the server being back.
  *
  * ``shown`` is the price the student is told, for the submission to name; null when
  * there is none on screen that they would pay. ``repriced`` takes the server's 409,
@@ -120,6 +121,7 @@ export function useReviewEstimate(
     if (owed.current) refresh()
   }, [refresh])
   useOnVisible(retry)
+  useOnRecovery(retry)
 
   const refused = useCallback((shortfall: PortalUnitsShortfall) => {
     latest.current++ // the server has answered: no estimate in flight is newer

@@ -44,6 +44,7 @@
   "portal.invalidLink.becomeStudent": "How to become a student",
   "portal.invalidLink.author": "Are you a course author? Authors sign in to the <app>author app</app>.",
   "portal.common.loading": "Loading…",
+  "portal.common.slow": "The server is taking longer than usual to answer. Please wait a little longer.",
   "portal.common.rateLimited": "Too many attempts. Please try again in {minutes} min.",
   "portal.home.loadFailed": "Could not load your courses.",
   "portal.home.defaultName": "Student",
