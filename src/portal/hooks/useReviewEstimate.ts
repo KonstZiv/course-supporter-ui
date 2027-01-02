@@ -4,7 +4,7 @@ import { useLanguage } from '../../i18n/LanguageContext'
 import type { Language } from '../../i18n/languages'
 import { submitErrorMessage } from '../submissionCodes'
 import { shortfallEstimate, type EstimateOutcome } from '../reviewCost'
-import type { PortalReviewEstimate, PortalUnitsShortfall } from '../types'
+import type { PortalPriceChanged, PortalReviewEstimate, PortalUnitsShortfall } from '../types'
 
 function failureOf(language: Language, err: unknown): EstimateOutcome {
   if (err instanceof PortalApiError && err.status === 401) return { status: 'silent' }
@@ -15,11 +15,18 @@ function failureOf(language: Language, err: unknown): EstimateOutcome {
   return { status: 'failed' }
 }
 
+/** The units the student would pay by this estimate; null — none, or it is not known. */
+function payable(e: PortalReviewEstimate): number | null {
+  return e.charging_enabled && e.paid_by === 'self' ? e.price_units : null
+}
+
 interface EstimateState {
   outcome: EstimateOutcome
   // The last estimate answered, whatever file it was for: who pays and
   // whether charging is on do not depend on the file.
   last: PortalReviewEstimate | null
+  // The number of the request ``outcome`` answers.
+  asked: number
 }
 
 /**
@@ -34,6 +41,12 @@ interface EstimateState {
  * the panel waited for have come; ``refresh`` does when the units have changed by
  * themselves, a review having settled its own, and quietly; ``refused`` takes the server's 402
  * in place of the estimate.
+ *
+ * ``shown`` is the price the student is told, for the submission to name; null when
+ * there is none on screen that they would pay. ``repriced`` takes the server's 409,
+ * the price having grown since: its number, or, when it gave none, the price asked
+ * for once more. Asked again since the work was sent, the form has a newer answer,
+ * maybe for another language, and keeps it.
  */
 export function useReviewEstimate(
   taskId: string,
@@ -43,6 +56,7 @@ export function useReviewEstimate(
   const [state, setState] = useState<EstimateState>({
     outcome: { status: 'pending' },
     last: null,
+    asked: 0,
   })
   // The number of the latest request; an answer to any other is stale.
   const latest = useRef(0)
@@ -61,7 +75,7 @@ export function useReviewEstimate(
       portalApi.estimateTask(taskId, sent, sentLanguage, quiet).then(
         (estimate) => {
           if (asked !== latest.current) return
-          setState({ outcome: { status: 'ready', estimate, afterWait }, last: estimate })
+          setState({ outcome: { status: 'ready', estimate, afterWait }, last: estimate, asked })
         },
         (err: unknown) => {
           if (asked !== latest.current) return
@@ -91,12 +105,27 @@ export function useReviewEstimate(
   )
 
   const refused = useCallback((shortfall: PortalUnitsShortfall) => {
-    latest.current++ // the server has answered: no estimate in flight is newer
+    const asked = ++latest.current // the server has answered: no estimate in flight is newer
     setState((s) => {
       const estimate = shortfallEstimate(shortfall, s.last?.basis ?? null)
-      return { outcome: { status: 'ready', estimate, afterWait: false }, last: estimate }
+      return { outcome: { status: 'ready', estimate, afterWait: false }, last: estimate, asked }
     })
   }, [])
 
-  return { outcome: state.outcome, last: state.last, askAgain, refresh, refused }
+  const { outcome, last } = state
+  const shown = outcome.status === 'ready' ? payable(outcome.estimate) : null
+
+  const repriced = (now: PortalPriceChanged) => {
+    if (state.asked !== latest.current || last === null) return
+    if (now.price_units === null) return refresh()
+    const estimate = {
+      ...last,
+      price_units: now.price_units,
+      available_units: now.available_units ?? last.available_units,
+    }
+    const asked = ++latest.current
+    setState({ outcome: { status: 'ready', estimate, afterWait: false }, last: estimate, asked })
+  }
+
+  return { outcome, last, shown, askAgain, refresh, refused, repriced }
 }

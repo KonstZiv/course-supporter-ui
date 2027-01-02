@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Loader2, Upload, CheckCircle2, Info, AlertCircle } from 'lucide-react'
 import { clsx } from 'clsx'
-import { portalApi, PortalApiError, refusedFiles, unitsShortfall } from '../api/portalClient'
+import {
+  portalApi,
+  PortalApiError,
+  priceChanged,
+  refusedFiles,
+  unitsShortfall,
+} from '../api/portalClient'
 import type {
   PortalLanguageEntry,
   PortalNotOpened,
@@ -17,6 +23,7 @@ import { getSubmissionPolicy, policyFor } from '../submissionPolicy'
 import { submitErrorMessage } from '../submissionCodes'
 import { formatCount, noteLength, STUDENT_NOTE_MAX_CHARS } from '../studentNote'
 import { costView, type CostView } from '../reviewCost'
+import { priceGrew } from '../unitsTexts'
 import { UnreadableFiles, workOf } from '../work'
 import { useDraft } from '../hooks/useDraft'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
@@ -45,7 +52,9 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'duplicate' | 'error'
 // review of this task costs — on opening, and for every file chosen — and
 // says it (``reviewCost``). When the units are short, a panel stands in place
 // of the button, the file stays chosen, and the form looks at the units until
-// they are enough. While charging is off, nothing of it shows.
+// they are enough. While charging is off, nothing of it shows. The price on screen
+// goes with the work, and the server takes no more: grown since, it is a refusal
+// (409), the form says the new one, and the work stays chosen.
 //
 // Homework is one or several files, a project one archive (``WorkFiles``); the
 // price is asked for exactly what would be sent (``useWork``). Before sending the
@@ -134,7 +143,13 @@ export function PortalSubmitForm({
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
   const estimate = useReviewEstimate(taskId, work, responseLanguage)
-  const { refresh: askPrice } = estimate
+  const { refresh: askPrice, shown } = estimate
+  // The price the server refused as out of date, and the work it was the price of.
+  const [outdated, setOutdated] = useState<{
+    price: number
+    work: typeof work
+    language: string | null
+  } | null>(null)
   // Files that cannot be sent have no price.
   const cost: CostView = unfit
     ? { kind: 'nothing' }
@@ -193,6 +208,7 @@ export function PortalSubmitForm({
     setState(next)
     setMessage(words)
     setRefused(about)
+    setOutdated(null)
   }
 
   const handleFiles = (next: File[]) => {
@@ -248,6 +264,7 @@ export function PortalSubmitForm({
     const fd = new FormData()
     if (responseLanguage) fd.append('response_language', responseLanguage)
     if (note.trim()) fd.append('student_note', note.trim())
+    if (shown !== null) fd.append('shown_price_units', String(shown))
     // Auto-echo the base snapshot_hash from the descriptor (KD18 P5) — sent ONLY
     // when a READY base is attached (snapshot_hash is null otherwise). The
     // student never sees or types it; base === null → no echo (all-new delta).
@@ -294,6 +311,11 @@ export function PortalSubmitForm({
         return
       }
       say('error', submitErrorMessage(uiLanguage, err), refusedFiles(err))
+      const changed = priceChanged(err)
+      if (changed !== null) {
+        if (shown !== null) setOutdated({ price: shown, work, language: responseLanguage })
+        estimate.repriced(changed)
+      }
       onNotSent?.()
     }
   }
@@ -315,6 +337,16 @@ export function PortalSubmitForm({
       : t('portal.submit.courseLanguageNamed', {
           name: courseLanguageName.name_native || courseLanguageName.name_en,
         })
+
+  // The new price is said once it is on screen; while it is asked for, nothing is.
+  // The price of another language, chosen while the work was on its way, is no change.
+  let words = message
+  if (outdated?.work === work && outdated?.language === responseLanguage) {
+    if (estimate.outcome.status === 'pending') words = ''
+    else if (shown !== null && shown > outdated.price) {
+      words = priceGrew(uiLanguage, outdated.price, shown)
+    }
+  }
 
   const tone =
     state === 'success'
@@ -367,6 +399,7 @@ export function PortalSubmitForm({
           onChange={(e) => {
             setChosenLanguage(e.target.value)
             draft.keep({ language: e.target.value })
+            if (outdated !== null) say('idle')
           }}
           className={clsx('input', !isTest && 'xl:px-2.5')}
         >
@@ -418,7 +451,7 @@ export function PortalSubmitForm({
       </div>
       <div aria-live="polite" className="empty:hidden">
         {cost.kind === 'line' && <p className="text-sm text-ink-light">{cost.text}</p>}
-        {cost.kind === 'refusal' && cost.text !== message && (
+        {cost.kind === 'refusal' && cost.text !== words && (
           <div className="flex items-start gap-2 p-3 rounded-xl text-sm bg-coral-pale text-coral">
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
             <div className="min-w-0">
@@ -432,15 +465,15 @@ export function PortalSubmitForm({
         )}
       </div>
       <div aria-live="polite" className="empty:hidden">
-        {message && (
+        {words && (
           <div
             ref={isTest ? undefined : reveal}
             className={`flex items-start gap-2 p-3 rounded-xl text-sm ${tone}`}
           >
             <Icon size={16} className="shrink-0 mt-0.5" />
             <div className="min-w-0">
-              {message}
-              <RefusedFiles files={refused} said={message} />
+              {words}
+              <RefusedFiles files={refused} said={words} />
             </div>
           </div>
         )}
