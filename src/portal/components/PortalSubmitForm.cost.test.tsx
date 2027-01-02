@@ -502,7 +502,7 @@ describe('Г-62 — no stale "available" card after a submission', () => {
     ).toBeInTheDocument()
 
     fireEvent.click(submitBtn()!)
-    expect(await screen.findByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
+    expect(await screen.findByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
     await settle()
     expect(mockedEstimate).toHaveBeenCalledTimes(3)
     expect(screen.queryByText(/У вас доступно 500 юнітів/)).toBeNull()
@@ -559,7 +559,7 @@ describe('Г-62 — no stale "available" card after a submission', () => {
     await screen.findByText(/У вас доступно 500 юнітів/)
 
     fireEvent.click(submitBtn()!)
-    expect(await screen.findByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
+    expect(await screen.findByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити.")).toBeInTheDocument()
     expect(
       await screen.findByText(
         'Перевірка коштує приблизно 304 юніти, у вас 196 юнітів. Не вистачає 108 юнітів.',

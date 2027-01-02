@@ -287,7 +287,7 @@ describe('LessonStep — форма тесту лише за test_form (зада
   })
 
   it('the word that the answers are sent: in view, while they are checked or until a new tick', async () => {
-    const SENT = "Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити."
+    const SENT = "Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити."
     const listed = (state: PortalPresentationState) =>
       mockedSubmissions.mockResolvedValue([
         {

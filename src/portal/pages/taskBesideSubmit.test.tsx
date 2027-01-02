@@ -143,7 +143,7 @@ const file = () =>
   screen.getByLabelText<HTMLInputElement>(
     /^(Вибрати файли|Додати ще файл|Вибрати архів|Вибрати інший архів)$/,
   )
-const SENT = "Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат з'явиться тут сам, сторінку можна закрити."
+const SENT = "Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити."
 const tab = (name: string) => screen.getByRole('tab', { name })
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const row = (id: string) => screen.getByText(`${id}.py`, { selector: 'li *' }).closest('li')!
