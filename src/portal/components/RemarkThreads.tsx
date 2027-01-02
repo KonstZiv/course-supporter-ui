@@ -12,6 +12,7 @@ import { useOnRecovery } from '../hooks/useOnRecovery'
 import { formatCount, noteLength } from '../studentNote'
 import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import { MarkdownContent } from './MarkdownContent'
+import { RemarkTitle } from './RemarkTitle'
 import { SessionOver } from './SessionOver'
 import {
   DEFAULT_COMMENT_LIMIT,
@@ -22,16 +23,6 @@ import {
 import { useLanguage, useT, type Translate } from '../../i18n/LanguageContext'
 import { localeOf, type Language } from '../../i18n/languages'
 import type { MessageKey } from '../../i18n/translate'
-
-function formatRemarkSnippet(what: string): string {
-  const match = what.match(/^.*?[.!?](?=\s|$)/s)
-  const sentence = match ? match[0] : what
-  const trimmed = sentence.trim()
-  if (trimmed.length > 140) {
-    return trimmed.slice(0, 140).trimEnd() + '…'
-  }
-  return trimmed
-}
 
 function formatCommentDate(language: Language, iso: string): string {
   const d = new Date(iso)
@@ -390,9 +381,7 @@ export function RemarkThreads({
                     {t(item.sectionKey)}
                   </span>
                 </div>
-                <p className="text-sm font-medium text-ink">
-                  {formatRemarkSnippet(item.what)}
-                </p>
+                <RemarkTitle what={item.what} />
               </div>
 
               {treeNodes.length > 0 && (
