@@ -33,7 +33,7 @@ export function ConfirmDialog({
     <Modal open={open} onClose={onCancel} title={title}>
       <div className="space-y-4">
         <div className="space-y-3 text-body text-ink-light">{children}</div>
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button type="button" className="btn-secondary" onClick={onCancel}>
             {cancelLabel}
           </button>

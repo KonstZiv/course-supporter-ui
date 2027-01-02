@@ -107,7 +107,7 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
             aria-labelledby={titleId}
             tabIndex={-1}
             onKeyDown={keepTabInside}
-            className={`relative bg-white rounded-2xl shadow-card-lg z-10 flex flex-col focus:outline-none ${wide ? 'w-[80vw] max-h-[85vh]' : 'w-full max-w-md'}`}
+            className={`relative bg-white rounded-2xl shadow-card-lg z-10 flex flex-col focus:outline-none ${wide ? 'w-[80vw] max-h-[85vh]' : 'w-full max-w-md max-h-full'}`}
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -128,7 +128,7 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
               </button>
             </div>
             {/* Scrollable content */}
-            <div className={wide ? 'overflow-y-auto p-6' : 'p-6'}>
+            <div className="overflow-y-auto p-6">
               {children}
             </div>
           </motion.div>
