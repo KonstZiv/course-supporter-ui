@@ -597,6 +597,21 @@ describe('the price read again by itself', () => {
       expect(screen.getByText(/було до 115 юнітів, стало до 130\./)).toBeVisible()
     })
 
+    it('the refusal comes while it is asked for, and then an answer from before the price grew: the new one stands', async () => {
+      const { listed } = await openWithList()
+      const door = deferred<never>()
+      submitTask.mockReturnValueOnce(door.promise)
+      await press()
+      const old = deferred<PortalReviewEstimate>()
+      estimateTask.mockReturnValueOnce(old.promise)
+      await listed('earlier')
+      await act(async () => door.reject(grown(122)))
+      await act(async () => old.resolve(answered(115)))
+      expect(screen.getByText(GREW)).toBeVisible()
+      await press()
+      expect(named()).toEqual(['115', '122'])
+    })
+
     it.each([
       ['had', () => Promise.resolve(answered(122))],
       ['not had', () => Promise.reject(refusal(503, 'x'))],

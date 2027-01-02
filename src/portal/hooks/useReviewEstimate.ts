@@ -138,6 +138,8 @@ export function useReviewEstimate(
     const { current } = about
     if (current.file !== file || current.responseLanguage !== responseLanguage) return
     if (now.price_units === null) return ask(file, responseLanguage, false)
+    // An answer still on its way is no newer, and may be of before the price grew.
+    if (last !== null) latest.current++
     setState((s) => {
       if (s.last === null) return s
       const estimate = {
