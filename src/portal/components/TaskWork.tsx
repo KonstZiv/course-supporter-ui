@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Loader2 } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { PortalMaterialItem, PortalSubmissionListItem } from '../types'
 import { usePhone } from '../hooks/usePhone'
@@ -10,6 +9,7 @@ import { isDone } from '../progress'
 import { reveal } from '../reveal'
 import { TASK_PARTS, type TaskPart, type TaskView } from '../stores/place'
 import { AttemptResult, ResultBand } from './AttemptResult'
+import { Loading } from './Loading'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { ProjectBaseSection } from './ProjectBaseSection'
@@ -71,6 +71,24 @@ function PartTabs({
       ))}
     </div>
   )
+}
+
+/**
+ * Brings the focus to a part the page has just opened. It was not the keyboard, and the
+ * outline of the whole part would say nothing: there is none until the focus is back.
+ */
+function bringFocus(panel: HTMLElement): void {
+  panel.dataset.brought = ''
+  panel.addEventListener('blur', left)
+  panel.focus({ preventScroll: true })
+}
+
+function left({ currentTarget }: FocusEvent): void {
+  const panel = currentTarget as HTMLElement
+  // The student is in another window or tab: in this one the focus stays where it was.
+  if (document.activeElement === panel) return
+  delete panel.dataset.brought
+  panel.removeEventListener('blur', left)
 }
 
 const BETWEEN = 'btn mt-5 border border-canvas-dark bg-white text-ink hover:bg-canvas-dark/50'
@@ -138,7 +156,7 @@ export function TaskWork({
       flushSync(() => setView((v) => ({ part, attempt: attempt ?? v.attempt })))
       const panel = document.getElementById(`${id}-${part}`)
       if (panel === null) return
-      panel.focus({ preventScroll: true })
+      bringFocus(panel)
       const { top } = panel.getBoundingClientRect()
       if (top < 0 || top > window.innerHeight / 2) panel.scrollIntoView({ block: 'start' })
     },
@@ -150,13 +168,15 @@ export function TaskWork({
     const panel = document.getElementById(`${id}-submit`)
     if (!panel?.hidden) return
     flushSync(() => setView((v) => ({ ...v, part: 'submit' })))
-    panel.focus({ preventScroll: true })
+    bringFocus(panel)
     // Its other words bring themselves into view.
     reveal(panel.querySelector<HTMLElement>('[data-short]'))
   }
 
   /** The attempts already seen reviewed; null until the list has come once. */
   const known = useRef<string[] | null>(null)
+  // A first list that comes only after a work is sent has no news the student missed.
+  const sent = useRef(false)
   const [start] = useState({ back: !!kept, reviewed: !!newest && isReviewed(newest.state) })
   const handleListed = useCallback(
     (listed: PortalSubmissionListItem[] | null, asked: boolean) => {
@@ -174,7 +194,7 @@ export function TaskWork({
       onListed(listed)
       // From here on the result on screen is of this attempt, whatever is sent next.
       setView((v) => (v.attempt === null && listed[0] ? { ...v, attempt: listed[0].id } : v))
-      if (!come || !(asked || first)) return
+      if (!come || !(asked || (first && !sent.current))) return
       if (asked) goTo('remarks', come)
       // Not from under the eyes of a student who has begun to read.
       else if (!start.back && window.scrollY <= 0) {
@@ -189,6 +209,7 @@ export function TaskWork({
     // A result on screen stays; one that is not gives way to the work just sent.
     setView((v) => (v.part === 'remarks' ? v : { ...v, attempt: null }))
     setReloadKey((n) => n + 1)
+    sent.current = true
     onSubmitted()
   }
 
@@ -226,16 +247,18 @@ export function TaskWork({
             {t('portal.attempts.loadFailed')}
           </p>
         ) : (
-          <p data-absent className="flex items-center gap-2 py-3 text-sm text-ink-muted">
-            <Loader2 size={16} className="animate-spin" />
-            {t('portal.common.loading')}
-          </p>
+          <Loading className="py-3 text-sm" />
         )}
       </div>
     )
   }
 
-  const scrollMargin = 'max-lg:scroll-mt-20 lg:scroll-mt-6'
+  // The outline is drawn inside, for outside it would lie over what is above; on a phone,
+  // where Tab leads to it, beside the text and not over its first letters.
+  const everyPanel = clsx(
+    'max-lg:-mx-2 max-lg:scroll-mt-20 max-lg:px-2 lg:scroll-mt-6',
+    'outline-offset-[-3px] data-[brought]:outline-none',
+  )
   return (
     <article
       className="max-lg:flex max-lg:flex-col lg:max-xl:rounded-2xl lg:max-xl:border
@@ -251,7 +274,7 @@ export function TaskWork({
             id={id}
           />
         )}
-        <section {...panel('remarks')} className={scrollMargin}>
+        <section {...panel('remarks')} className={everyPanel}>
           {!phone && (
             <button type="button" onClick={() => goTo('task')} className={BETWEEN}>
               {t('portal.work.showTask')}
@@ -259,7 +282,7 @@ export function TaskWork({
           )}
           <div className="mt-5">{result}</div>
         </section>
-        <section {...panel('task')} className={scrollMargin}>
+        <section {...panel('task')} className={everyPanel}>
           {!phone && attempted && (
             <button type="button" onClick={() => goTo('remarks')} className={BETWEEN}>
               {t('portal.work.remarks')}
@@ -274,7 +297,7 @@ export function TaskWork({
           'mt-6 space-y-8 lg:max-xl:border-t lg:max-xl:border-canvas-dark lg:max-xl:pt-5',
           'xl:sticky xl:top-6 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:mt-0 xl:max-h-[calc(100dvh-3rem)]',
           'xl:overflow-y-auto xl:rounded-2xl xl:border-2 xl:border-navy xl:bg-white xl:p-[1.125rem]',
-          scrollMargin,
+          everyPanel,
         )}
       >
         {item.task_type === 'project' && item.base && (

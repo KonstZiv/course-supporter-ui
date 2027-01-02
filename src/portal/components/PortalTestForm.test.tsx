@@ -180,14 +180,14 @@ describe('PortalTestForm — прапорці й подача', () => {
     answerAll()
     fireEvent.click(sendBtn())
     await waitFor(() =>
-      expect(screen.getByText('Відповіді надіслано — очікують перевірки.')).toBeInTheDocument(),
+      expect(screen.getByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити.")).toBeInTheDocument(),
     )
     expect(onSubmitted).toHaveBeenCalledWith('sub-1')
     expect(box('б) 8')).not.toBeChecked()
     // The notice lives until the list below shows the attempt it announces.
     relist(['sub-1'])
     await waitFor(() =>
-      expect(screen.queryByText('Відповіді надіслано — очікують перевірки.')).not.toBeInTheDocument(),
+      expect(screen.queryByText("Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити.")).not.toBeInTheDocument(),
     )
   })
 

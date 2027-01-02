@@ -94,6 +94,70 @@ describe('a video on YouTube', () => {
     expect(startOf(press())).toBe('312')
   })
 
+  const fromStart = () => screen.queryByRole('button', { name: 'Почати спочатку' })
+
+  it.each([
+    [7.9, '0:07'],
+    [252.7, '4:12'],
+    [3600, '1:00:00'],
+    [3852, '1:04:12'],
+  ])('says where it will go on from: %d s → %s', (seconds, time) => {
+    const { unmount } = show(youtube())
+    expect(screen.queryByText(/^Продовжиться/)).toBeNull()
+    expect(fromStart()).toBeNull()
+    say(press(), { currentTime: seconds, duration: 7200 })
+    unmount()
+    const { container } = show(youtube())
+    expect(screen.getByText(`Продовжиться з ${time}.`)).toBeVisible()
+    expect(container.querySelector('iframe')).toBeNull()
+    press()
+    expect(screen.queryByText(/^Продовжиться/)).toBeNull()
+    expect(fromStart()).toBeNull()
+  })
+
+  it.each([
+    ['from the very start', 'https://youtu.be/dQw4w9WgXcQ', null],
+    ['from where the author’s link says', 'https://youtu.be/dQw4w9WgXcQ?t=90', '90'],
+  ])('"from the beginning": plays at once, %s, and the place is forgotten', (_, url, start) => {
+    const first = show(youtube(url))
+    say(press(), { currentTime: 252, duration: 780 })
+    first.unmount()
+    const second = show(youtube(url))
+    fireEvent.click(fromStart()!)
+    const frame = document.querySelector('iframe')!
+    expect(startOf(frame)).toBe(start)
+    expect(address(frame).searchParams.get('autoplay')).toBe('1')
+    second.unmount()
+    show(youtube(url))
+    expect(fromStart()).toBeNull()
+    expect(startOf(press())).toBe(start)
+  })
+
+  it('"from the beginning", then watched on: the new place is kept', () => {
+    const first = show(youtube())
+    say(press(), { currentTime: 252, duration: 780 })
+    first.unmount()
+    const second = show(youtube())
+    fireEvent.click(fromStart()!)
+    say(document.querySelector('iframe')!, { currentTime: 30, duration: 780 })
+    second.unmount()
+    show(youtube())
+    expect(screen.getByText('Продовжиться з 0:30.')).toBeVisible()
+  })
+
+  it('"from the beginning" of one video leaves the place in another', () => {
+    for (const id of ['m1', 'm2']) {
+      const { unmount } = show(youtube(), id)
+      say(press(), { currentTime: 252, duration: 780 })
+      unmount()
+    }
+    const { unmount } = show(youtube(), 'm1')
+    fireEvent.click(fromStart()!)
+    unmount()
+    show(youtube(), 'm2')
+    expect(screen.getByText('Продовжиться з 4:12.')).toBeVisible()
+  })
+
   it('each video has a place of its own', () => {
     const first = show(youtube())
     say(press(), { currentTime: 312, duration: 780 })

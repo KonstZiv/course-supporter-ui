@@ -54,6 +54,7 @@ const task = (id: string, task_type: string, test_form = false) =>
 
 const DOCUMENTS = [
   material('youtube', 'video'),
+  material('shorts', 'video'),
   material('video', 'video'),
   material('slides', 'presentation', { purpose: 'slides' }),
   material('notes', 'text'),
@@ -94,6 +95,7 @@ const file = (name: string): PortalMediaResponse => ({
 const SLIDES = ['1', '2', '3'].map((n) => `https://files.example/${n}.webp`)
 const MEDIA: Record<string, PortalMediaResponse> = {
   youtube: { kind: 'external', url: 'https://youtu.be/dQw4w9WgXcQ', slide_urls: null },
+  shorts: { kind: 'external', url: 'https://www.youtube.com/shorts/dQw4w9WgXcQ', slide_urls: null },
   video: file('lecture.mp4'),
   slides: { kind: 'slides', url: null, slide_urls: SLIDES },
   notes: file('notes.md'),
@@ -177,6 +179,23 @@ function giveFullScreen() {
   return { request, exit, become }
 }
 
+/** Long enough for jsdom to go over an entry of the history, and for Node to tell of a promise nobody caught. */
+const aMoment = () => act(() => new Promise<void>((done) => setTimeout(done, 50)))
+interface Listened {
+  on: (event: string, heard: (reason: unknown) => void) => void
+  off: Listened['on']
+}
+async function unhandledDuring(what: () => unknown): Promise<unknown[]> {
+  const { process } = globalThis as unknown as { process: Listened }
+  const unhandled: unknown[] = []
+  const heard = (reason: unknown) => void unhandled.push(reason)
+  process.on('unhandledRejection', heard)
+  await what()
+  await aMoment()
+  process.off('unhandledRejection', heard)
+  return unhandled
+}
+
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
@@ -224,6 +243,13 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'fullscreenElement')
   Reflect.deleteProperty(document, 'exitFullscreen')
   Reflect.deleteProperty(Element.prototype, 'requestFullscreen')
+  for (const own of ['orientation', 'width', 'height']) Reflect.deleteProperty(window.screen, own)
+  for (const own of ['naturalWidth', 'naturalHeight']) {
+    Reflect.deleteProperty(HTMLImageElement.prototype, own)
+  }
+  for (const own of ['videoWidth', 'videoHeight']) {
+    Reflect.deleteProperty(HTMLVideoElement.prototype, own)
+  }
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.body.style.pointerEvents = ''
@@ -428,13 +454,52 @@ describe('the browser’s own full screen', () => {
   })
 
   it('refused: the window is all of it, and nothing is said', async () => {
-    const { request } = giveFullScreen()
-    request.mockRejectedValue(new TypeError('Permissions check failed'))
+    giveFullScreen()
+    // Not a mock: one of those looks at its own promise, which then counts as caught.
+    Element.prototype.requestFullscreen = () =>
+      Promise.reject(new TypeError('Permissions check failed'))
     await open('slides')
-    const frame = await widen()
-    await act(async () => undefined)
+    let frame: HTMLElement | null = null
+    const unhandled = await unhandledDuring(async () => (frame = await widen()))
+    expect(unhandled).toEqual([])
     expect(wide()).toBe(frame)
+    expect(window.history.state).toMatchObject({ usr: { full: true } })
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  /** As in a browser: what is outside of its full screen takes no focus. */
+  const guardFocus = () => {
+    const focus = HTMLElement.prototype.focus
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, how) {
+      if (document.fullscreenElement?.contains(this) !== false) focus.call(this, how)
+    })
+  }
+
+  it('"back" out of it: the focus is on the button that opened it', async () => {
+    const { become } = giveFullScreen()
+    guardFocus()
+    await open('slides')
+    await become(await widen())
+    await back()
+    await closed()
+    await waitFor(() => expect(opener()).toHaveFocus())
+    expect(document.fullscreenElement).toBeNull()
+  })
+
+  it('"back" out of it, and the student is elsewhere before it is left: they stay there', async () => {
+    const { become, exit } = giveFullScreen()
+    guardFocus()
+    let leave!: () => void
+    exit.mockReturnValue(new Promise<void>((done) => (leave = done)))
+    await open('slides')
+    await become(await widen())
+    await back()
+    await closed()
+    await become(null)
+    const link = screen.getAllByRole('link')[0]!
+    link.focus()
+    await act(async () => leave())
+    expect(link).toHaveFocus()
   })
 
   it('left by the browser (Esc, a gesture): the material closes', async () => {
@@ -500,6 +565,145 @@ describe('the browser’s own full screen', () => {
     await become(document.querySelector('iframe'))
     await become(frame)
     expect(wide()).toBe(frame)
+  })
+})
+
+// Android's own browser; on an iPhone there is no such thing. A phone that really
+// turns is not to be had here nor in an emulator.
+describe('a phone turns on its side by itself', () => {
+  const hold = (what: object, sizes: Record<string, unknown>) =>
+    Object.entries(sizes).forEach(([name, value]) =>
+      Object.defineProperty(what, name, { value, configurable: true }),
+    )
+  const PHONE = { width: 412, height: 915 }
+  const sized = (width: number, height: number) => {
+    hold(HTMLImageElement.prototype, { naturalWidth: width, naturalHeight: height })
+    hold(HTMLVideoElement.prototype, { videoWidth: width, videoHeight: height })
+  }
+  function giveOrientation(device = PHONE) {
+    const lock = vi.fn((_: string) => Promise.resolve())
+    const unlock = vi.fn()
+    hold(window.screen, { ...device, orientation: { lock, unlock } })
+    return { lock, unlock }
+  }
+
+  // The browser leaves its full screen within the press.
+  const close = () => act(async () => void fireEvent.click(closer()))
+
+  beforeEach(() => sized(1600, 900))
+
+  it.each(['slides', 'video', 'youtube'])(
+    'in the browser’s full screen, not before it: %s; closed, it turns freely',
+    async (step) => {
+      const { become } = giveFullScreen()
+      const { lock, unlock } = giveOrientation()
+      await open(step)
+      const frame = await widen()
+      expect(lock).not.toHaveBeenCalled()
+      await become(frame)
+      expect(lock.mock.calls).toEqual([['landscape']])
+      expect(unlock).not.toHaveBeenCalled()
+      await close()
+      await closed()
+      expect(unlock).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each<[string, (become: (el: Element | null) => unknown) => unknown]>([
+    ['"back"', back],
+    ['the browser itself', (become) => become(null)],
+  ])('closed by %s, it turns freely too', async (_, leave) => {
+    const { become } = giveFullScreen()
+    const { unlock } = giveOrientation()
+    await open('slides')
+    await become(await widen())
+    await leave(become)
+    await closed()
+    expect(unlock).toHaveBeenCalledOnce()
+  })
+
+  it.each(['notes', 'pdf', 'txt'])('not for what is read: %s', async (step) => {
+    const { become } = giveFullScreen()
+    const { lock } = giveOrientation()
+    await open(step)
+    await become(await widen())
+    expect(lock).not.toHaveBeenCalled()
+  })
+
+  it.each(['slides', 'video'])('not for what is taller than wide: %s', async (step) => {
+    sized(900, 1600)
+    const { become } = giveFullScreen()
+    const { lock, unlock } = giveOrientation()
+    await open(step)
+    await become(await widen())
+    expect(lock).not.toHaveBeenCalled()
+    await close()
+    await closed()
+    expect(unlock).not.toHaveBeenCalled()
+  })
+
+  it('not for a YouTube short, which is tall', async () => {
+    const { become } = giveFullScreen()
+    const { lock } = giveOrientation()
+    await open('shorts')
+    await become(await widen())
+    expect(lock).not.toHaveBeenCalled()
+  })
+
+  it('opened before its size is known: as soon as it is', async () => {
+    sized(0, 0)
+    const { become } = giveFullScreen()
+    const { lock } = giveOrientation()
+    await open('video')
+    await become(await widen())
+    expect(lock).not.toHaveBeenCalled()
+    sized(1600, 900)
+    fireEvent.loadedMetadata(document.querySelector('video')!)
+    expect(lock).toHaveBeenCalledOnce()
+  })
+
+  it('not a tablet or a computer', async () => {
+    const { become } = giveFullScreen()
+    const { lock } = giveOrientation({ width: 800, height: 1280 })
+    await open('slides')
+    await become(await widen())
+    expect(lock).not.toHaveBeenCalled()
+  })
+
+  it('not in a window without the browser’s full screen, as on an iPhone', async () => {
+    const { lock } = giveOrientation()
+    await open('slides')
+    await widen()
+    fireEvent.load(screen.getByRole('img'))
+    expect(lock).not.toHaveBeenCalled()
+  })
+
+  it('not when the full screen was granted only after the student had closed it', async () => {
+    const { become } = giveFullScreen()
+    const { lock } = giveOrientation()
+    await open('slides')
+    const frame = await widen()
+    await close()
+    await closed()
+    await become(frame)
+    expect(lock).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, unknown]>([
+    ['refuses', { lock: () => Promise.reject(new DOMException('no', 'NotSupportedError')), unlock: () => undefined }],
+    ['knows no such thing', { type: 'portrait-primary' }],
+    ['does not speak of turning at all', undefined],
+  ])('a browser that %s: it stays as it is, without a word', async (_, orientation) => {
+    const { become } = giveFullScreen()
+    hold(window.screen, { ...PHONE, orientation })
+    await open('slides')
+    const frame = await widen()
+    const unhandled = await unhandledDuring(() => become(frame))
+    expect(unhandled).toEqual([])
+    expect(wide()).toBe(frame)
+    await close()
+    await closed()
+    expect(opener()).toHaveFocus()
   })
 })
 

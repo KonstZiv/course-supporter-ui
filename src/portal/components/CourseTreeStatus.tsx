@@ -1,6 +1,6 @@
-import { Loader2 } from 'lucide-react'
 import { useT } from '../../i18n/LanguageContext'
 import type { CourseTreeError } from '../hooks/useCourseTree'
+import { Loading } from './Loading'
 
 /** What a page says while the course is being read, or when it could not be (``usePlace``: absent). */
 export function CourseTreeStatus({
@@ -25,11 +25,5 @@ export function CourseTreeStatus({
       </div>
     )
   }
-  if (!loading) return null
-  return (
-    <div data-absent className="flex items-center gap-2 text-ink-muted py-12">
-      <Loader2 size={18} className="animate-spin" />
-      {t('portal.common.loading')}
-    </div>
-  )
+  return loading && <Loading className="py-12" />
 }

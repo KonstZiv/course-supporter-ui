@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Loader2, Maximize } from 'lucide-react'
+import { Maximize } from 'lucide-react'
 import { clsx } from 'clsx'
 import { portalApi } from '../api/portalClient'
 import type {
@@ -8,11 +8,13 @@ import type {
   PortalSubmissionListItem,
 } from '../types'
 import type { FullScreen } from '../hooks/useFullScreen'
+import { useRetry } from '../hooks/useOnRecovery'
 import type { TaskView } from '../stores/place'
 import { materialError } from '../materialError'
 import { isUnderReview } from '../presentationPhrases'
 import { newsOf } from '../progress'
 import { kindOf, purposeAndLength, takesWork } from '../purpose'
+import { Loading } from './Loading'
 import { PortalMaterialView, VIDEO_FIRST } from './PortalMaterialView'
 import { PortalSubmitForm } from './PortalSubmitForm'
 import { PortalSubmissionsList } from './PortalSubmissionsList'
@@ -103,11 +105,10 @@ export function LessonStep({
   // on a duplicate — corrective 1) bumps this so the attempts list re-fetches
   // the new row alongside the tree overlay (Q7).
   const [attemptsReload, setAttemptsReload] = useState(0)
-  // Step Д: which attempts the list currently shows. Held here because the
+  // Step Д: which attempts are no longer under review. Held here because the
   // form (above) and the list (below) are siblings — the notice one of them
-  // prints retires when the other adopts the attempt (a file) or has news of it
-  // (the answers of a test).
-  const [listed, setListed] = useState<{ all: string[]; settled: string[] }>()
+  // prints retires when the other has the outcome of the attempt.
+  const [settledIds, setSettledIds] = useState<string[]>()
   // Read when the list comes: were it to change ``handleListed``, the list would be
   // asked for again.
   const now = useRef({ item, onNews })
@@ -122,7 +123,7 @@ export function LessonStep({
     (attempts: PortalSubmissionListItem[] | null) => {
       if (attempts === null) return
       const settled = attempts.filter((a) => !isUnderReview(a.presentation.state))
-      setListed({ all: attempts.map((a) => a.id), settled: settled.map((a) => a.id) })
+      setSettledIds(settled.map((a) => a.id))
       tellNews(attempts)
     },
     [tellNews],
@@ -139,11 +140,18 @@ export function LessonStep({
     if (opened.current) titleRef.current?.focus({ preventScroll: true })
   }, [])
 
+  // What the answer names — a slide, a recording, a text — comes after it from the
+  // storage, and may not. The material is then read anew like one not read: its links,
+  // which do not live long, are new too. And it opens at the slide it was left at.
+  const [broken, setBroken] = useState(false)
+  const [slideNow, setSlideNow] = useState(slide)
+  const tries = useRetry(error !== null || broken)
   useEffect(() => {
     if (!hasContent) return
     let active = true
     setMedia(null)
     setError(null)
+    setBroken(false)
     portalApi
       .material(item.id)
       .then((m) => {
@@ -155,7 +163,7 @@ export function LessonStep({
     return () => {
       active = false
     }
-  }, [item.id, hasContent])
+  }, [item.id, hasContent, tries])
 
   const opensFirst = media !== null && item.kind === 'material' && item.opened === false
   useEffect(() => {
@@ -221,17 +229,13 @@ export function LessonStep({
   const content = hasContent && (
     <div className={clsx('mt-5', isVideo && 'max-lg:contents')}>
       {media === null && !error && (
-        <div
-          data-absent
+        <Loading
           className={clsx(
-            'flex items-center justify-center gap-2 text-ink-muted py-12',
+            'flex flex-col items-center justify-center px-5 py-12 text-center',
             // The video's own place, so that it does not push the name down.
             isVideo && `${VIDEO_FIRST} max-lg:aspect-video`,
           )}
-        >
-          <Loader2 size={18} className="animate-spin" />
-          {t('portal.common.loading')}
-        </div>
+        />
       )}
       {error && (
         <div
@@ -245,8 +249,12 @@ export function LessonStep({
         <PortalMaterialView
           media={media}
           item={item}
-          slide={slide}
-          onSlide={onSlide}
+          slide={slideNow}
+          onSlide={(turnedTo) => {
+            setSlideNow(turnedTo)
+            onSlide?.(turnedTo)
+          }}
+          onBroken={setBroken}
           lesson={lesson}
           full={widens}
         />
@@ -292,7 +300,7 @@ export function LessonStep({
             <PortalTestForm
               taskId={item.id}
               courseLanguage={courseLanguage}
-              settledIds={listed?.settled}
+              settledIds={settledIds}
               onSubmitted={handleSubmitted}
             />
           ) : (
@@ -300,8 +308,7 @@ export function LessonStep({
               taskId={item.id}
               taskType={item.task_type}
               courseLanguage={courseLanguage}
-              // As it was for a test answered with a file: any attempt listed is news.
-              settledIds={listed?.all}
+              settledIds={settledIds}
               onSubmitted={handleSubmitted}
             />
           )}

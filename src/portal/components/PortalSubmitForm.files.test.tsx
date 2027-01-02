@@ -287,7 +287,7 @@ describe('what goes to the server', () => {
       choose(...chosen)
       await waitFor(() => expect(send()).toBeEnabled())
       fireEvent.click(send())
-      await waitFor(() => expect(screen.getByText(/Рішення надіслано/)).toBeVisible())
+      await waitFor(() => expect(screen.getByText(/Роботу надіслано/)).toBeVisible())
       unmount()
     }
     const all = [...priced(), ...sent()]

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { portalApi, PortalApiError } from '../api/portalClient'
 import type { PortalMaterialTreeNode } from '../types'
+import { useOnRecovery } from './useOnRecovery'
 
 export type CourseTreeError = 'notfound' | 'soft'
 
@@ -42,7 +43,7 @@ export function useCourseTree(rootId: string | undefined) {
     const request = ++asked.current
     if (!quiet) upToDate.current = request
     try {
-      const fresh = await portalApi.courseMaterials(rootId)
+      const fresh = await portalApi.courseMaterials(rootId, quiet)
       if (request < upToDate.current) return onMissed?.()
       upToDate.current = request
       setTree(fresh)
@@ -67,6 +68,8 @@ export function useCourseTree(rootId: string | undefined) {
       if (pages.size === 0) onScreen.delete(rootId)
     }
   }, [rootId, read])
+
+  useOnRecovery(() => void read(tree !== null))
 
   return { tree, error }
 }

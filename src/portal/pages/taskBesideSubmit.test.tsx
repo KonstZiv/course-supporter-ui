@@ -133,6 +133,8 @@ async function openStep(width: number, address = STEP) {
   })
   render(<RouterProvider router={router} />)
   await screen.findByRole('heading', { level: 2, name: 'Позивний' })
+  // The step takes the focus to its name a moment after it is on screen.
+  await act(async () => {})
   return router
 }
 
@@ -141,7 +143,7 @@ const file = () =>
   screen.getByLabelText<HTMLInputElement>(
     /^(Вибрати файли|Додати ще файл|Вибрати архів|Вибрати інший архів)$/,
   )
-const SENT = 'Рішення надіслано — очікує перевірки.'
+const SENT = "Роботу надіслано. Зазвичай перевірка триває кілька хвилин, а коли робіт багато — трохи довше, можливо, до кількох десятків хвилин. Результат зʼявиться тут сам, сторінку можна закрити."
 const tab = (name: string) => screen.getByRole('tab', { name })
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const row = (id: string) => screen.getByText(`${id}.py`, { selector: 'li *' }).closest('li')!
@@ -256,7 +258,7 @@ describe('what is open first', () => {
     await waitFor(() => expect(row('a')).toBeVisible())
     expect(text()).toBeVisible()
     expect(before(text(), file())).toBe(true)
-    expect(screen.getByText(/Рецензія зʼявиться/)).not.toBeVisible()
+    expect(screen.getByText(/Вашу роботу перевіряють/)).not.toBeVisible()
   })
 })
 
@@ -516,7 +518,7 @@ describe('an earlier attempt', () => {
     ['not_an_attempt', /не схоже на рішення цього завдання/],
     ['not_opened', /Роботу не перевірено/],
     ['awaiting_funds', /Перевірку призупинено/],
-    ['in_progress', /Рецензія зʼявиться/],
+    ['in_progress', /Вашу роботу перевіряють/],
   ] as const)('not reviewed (%s): its reason, and no request', async (state, reason) => {
     given([attempt('second', 'in_progress'), attempt('first', state)])
     await openStep(THREE)
@@ -561,6 +563,28 @@ describe('the review comes', () => {
     else expect(text()).not.toBeVisible()
     // The list of steps says the same.
     await waitFor(() => expect(api.courseMaterials).toHaveBeenCalledTimes(2))
+  })
+
+  // The mark takes the outline of the focus away (by the stylesheet, seen in a browser).
+  it.each([
+    ['three columns', THREE],
+    ['a phone', PHONE],
+  ])('%s: the page brings the focus to it without an outline, the keyboard with one', async (_, width) => {
+    given([attempt('b', 'in_progress')])
+    await openStep(width)
+    if (width === PHONE) fireEvent.click(tab('Здати'))
+    await waitFor(() => expect(row('b')).toBeVisible())
+    given([attempt('b', 'reviewed', { score: 88, verdict: PASSED })])
+    refresh()
+    const panel = (await review('b')).closest('section')!
+    expect(panel).toHaveFocus()
+    expect(panel).toHaveAttribute('data-brought')
+    // To another window and back: in this one the focus has not left it.
+    fireEvent.blur(panel)
+    expect(panel).toHaveAttribute('data-brought')
+    act(() => panel.blur())
+    act(() => panel.focus())
+    expect(panel).not.toHaveAttribute('data-brought')
   })
 
   // The course was read before the review came; the list of attempts is the first
@@ -784,8 +808,10 @@ describe('work sent', () => {
     await waitFor(() => expect(row('new')).toBeVisible())
     expect(tab('Здати')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(SENT)).toBeVisible()
+    const brought = screen.getByRole('tabpanel', { name: 'Здати' }).hasAttribute('data-brought')
+    expect(brought).toBe(open !== 'Здати')
     fireEvent.click(tab('Зауваження'))
-    expect(screen.getByText(/Рецензія зʼявиться/)).toBeVisible()
+    expect(screen.getByText(/Вашу роботу перевіряють/)).toBeVisible()
     expect(screen.queryByText('Рецензія на a')).toBeNull()
     },
   )

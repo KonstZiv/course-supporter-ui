@@ -26,6 +26,7 @@ import { costView, type CostView } from '../reviewCost'
 import { priceGrew } from '../unitsTexts'
 import { UnreadableFiles, workOf } from '../work'
 import { useDraft } from '../hooks/useDraft'
+import { useRetry } from '../hooks/useOnRecovery'
 import { useReviewEstimate } from '../hooks/useReviewEstimate'
 import { useUnitsWait } from '../hooks/useUnitsWait'
 import { useWork } from '../hooks/useWork'
@@ -84,7 +85,7 @@ export function PortalSubmitForm({
   // KD18 P5: the active base descriptor for a project task (null for a
   // non-project task or a base-less project). Drives the auto-echo + D5 gating.
   base?: PortalTaskBase | null
-  // Ids of the attempts the list below has news of: the "sent" notice lives until
+  // Ids of the attempts no longer under review: the "sent" notice lives until
   // the attempt it announces is one of them — see the effect below. Undefined —
   // the list has not come yet.
   settledIds?: string[]
@@ -143,7 +144,7 @@ export function PortalSubmitForm({
   // to ask for the course language; naming it is.
   const responseLanguage = language || courseLanguage || null
   const estimate = useReviewEstimate(taskId, work, responseLanguage)
-  const { refresh: askPrice, shown } = estimate
+  const { refresh: askPrice, retry: askPriceOwed, shown } = estimate
   // The price the server refused as out of date, and the work it was the price of.
   const [outdated, setOutdated] = useState<{
     price: number
@@ -160,6 +161,7 @@ export function PortalSubmitForm({
 
   // The list is a server-side constant, so one fetch per SPA session (the
   // singleton) covers every task the student opens.
+  const tries = useRetry(languages.length === 0 || policy === null)
   useEffect(() => {
     let active = true
     getPortalLanguages()
@@ -172,7 +174,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [])
+  }, [tries])
 
   // What the door accepts, for THIS assignment kind (step Д, DD-SP-V). Fails
   // soft exactly like the language list above: a policy that does not arrive
@@ -189,7 +191,7 @@ export function PortalSubmitForm({
     return () => {
       active = false
     }
-  }, [taskType])
+  }, [taskType, tries])
 
   // D5 gating: a project task whose base EXISTS but is not READY blocks submit
   // (the base is not usable yet). base === null (no base attached) is a DISTINCT
@@ -218,7 +220,7 @@ export function PortalSubmitForm({
     setSentId(null)
   }
 
-  // The notice "Рішення надіслано — очікує перевірки" is true while the attempt
+  // The notice that the work is sent and its review awaited is true while the attempt
   // is under review, and on a phone it is all the student sees of it: the list
   // is below the screen. Once the list has news of the attempt, a word frozen at
   // the instant of sending would stand beside a finished review.
@@ -232,15 +234,17 @@ export function PortalSubmitForm({
   }, [sentId, settledIds, isTest])
 
   // While a work is under review the most it may cost is set aside; its result
-  // gives back what was not spent, and the units said here are out of date. (Of a
-  // test answered with a file the list says only that the attempt is there.)
+  // gives back what was not spent, and the units said here are out of date. Any other
+  // list is the time to ask for a price that could not be had. (A test answered with a
+  // file asks for its price again with the next file.)
   const settledBefore = useRef(settledIds)
   useEffect(() => {
     const before = settledBefore.current
     settledBefore.current = settledIds
-    if (isTest || !before) return
-    if (settledIds?.some((id) => !before.includes(id))) askPrice()
-  }, [settledIds, isTest, askPrice])
+    if (isTest || !settledIds) return
+    if (before && settledIds.some((id) => !before.includes(id))) askPrice()
+    else askPriceOwed()
+  }, [settledIds, isTest, askPrice, askPriceOwed])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

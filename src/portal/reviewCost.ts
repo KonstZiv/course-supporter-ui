@@ -26,7 +26,8 @@ export type EstimateOutcome =
   | { status: 'refused'; message: string; files: PortalNotOpened[] }
   // The network, a 5xx, a 404.
   | { status: 'failed' }
-  // 401: the client is already taking the student to sign in.
+  // 401: the client is already taking the student to sign in, or, the request being
+  // quiet, the list of attempts is about to tell them to.
   | { status: 'silent' }
 
 /** What the form shows above its button, and what becomes of the button. */

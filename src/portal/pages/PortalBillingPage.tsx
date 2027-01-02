@@ -14,6 +14,7 @@ import { PortalFailure } from '../components/SupportMailText'
 import { PortalCheckoutNotice } from '../components/billing/PortalCheckoutNotice'
 import { PortalPackagesSection } from '../components/billing/PortalPackagesSection'
 import { billingText } from '../billingTexts'
+import { useRetry } from '../hooks/useOnRecovery'
 import { useLanguage, useT } from '../../i18n/LanguageContext'
 import {
   useStudentOutlook,
@@ -153,11 +154,13 @@ export function PortalBillingPage() {
     }
   }, [failed])
 
+  const tries = useRetry(loadFailed)
   useEffect(() => {
+    setLoadFailed(false)
     void loadBalance()
     void loadPackages()
     void loadStatement()
-  }, [loadBalance, loadPackages, loadStatement])
+  }, [loadBalance, loadPackages, loadStatement, tries])
 
   const loadMore = async () => {
     if (!statement?.nextCursor || loadingMore) return

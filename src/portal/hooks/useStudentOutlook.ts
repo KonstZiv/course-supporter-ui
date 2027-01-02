@@ -5,6 +5,7 @@ import type {
   PortalBillingOutlook,
   PortalPublicNumbers,
 } from '../types'
+import { useOnRecovery, useRetry } from './useOnRecovery'
 
 /** Calls ``onVisible`` whenever the tab comes back into view. */
 export function useOnVisible(onVisible: () => void) {
@@ -48,6 +49,7 @@ export function useStudentOutlook() {
     }
   }, [reload])
   useOnVisible(() => void reload())
+  useOnRecovery(() => void reload())
 
   return { outlook, reload }
 }
@@ -78,6 +80,7 @@ export function useAvailableUnits() {
     }
   }, [reload])
   useOnVisible(() => void reload())
+  useOnRecovery(() => void reload())
 
   return balance?.available ?? null
 }
@@ -85,7 +88,8 @@ export function useAvailableUnits() {
 /**
  * Public review cost and package numbers (`GET /api/v1/public/numbers`), read
  * once per page open when `eligible` becomes true (self-paying student,
- * charging enabled, available === 0) — never re-fetched on tab return.
+ * charging enabled, available === 0) — never re-fetched on tab return, and when
+ * the server is back only if the request failed.
  * Returns `undefined` while idle/loading, `null` if the request failed, or the
  * response payload on success.
  */
@@ -95,7 +99,8 @@ export function useZeroUnitsNumbers(
   const [numbers, setNumbers] = useState<PortalPublicNumbers | null | undefined>(
     undefined,
   )
-  const started = useRef(false)
+  const tries = useRetry(numbers === null)
+  const started = useRef<number | null>(null)
   const alive = useRef(true)
 
   useEffect(() => {
@@ -106,8 +111,8 @@ export function useZeroUnitsNumbers(
   }, [])
 
   useEffect(() => {
-    if (!eligible || started.current) return
-    started.current = true
+    if (!eligible || started.current === tries) return
+    started.current = tries
     portalApi
       .publicNumbers()
       .then((found) => {
@@ -116,7 +121,7 @@ export function useZeroUnitsNumbers(
       .catch(() => {
         if (alive.current) setNumbers(null)
       })
-  }, [eligible])
+  }, [eligible, tries])
 
   return numbers
 }

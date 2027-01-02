@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { portalApi, PortalApiError, replyRefusal } from '../api/portalClient'
 import type {
@@ -8,8 +8,12 @@ import type {
   RemarkThreads as RemarkThreadsType,
   ReviewStructureV1,
 } from '../types'
+import { useOnRecovery } from '../hooks/useOnRecovery'
 import { formatCount, noteLength } from '../studentNote'
+import { failureOf, useReviewWait, type Failure } from '../hooks/useReviewWait'
 import { MarkdownContent } from './MarkdownContent'
+import { RemarkTitle } from './RemarkTitle'
+import { SessionOver } from './SessionOver'
 import {
   DEFAULT_COMMENT_LIMIT,
   DEFAULT_COMMENT_MAX_CHARS,
@@ -19,16 +23,6 @@ import {
 import { useLanguage, useT, type Translate } from '../../i18n/LanguageContext'
 import { localeOf, type Language } from '../../i18n/languages'
 import type { MessageKey } from '../../i18n/translate'
-
-function formatRemarkSnippet(what: string): string {
-  const match = what.match(/^.*?[.!?](?=\s|$)/s)
-  const sentence = match ? match[0] : what
-  const trimmed = sentence.trim()
-  if (trimmed.length > 140) {
-    return trimmed.slice(0, 140).trimEnd() + '…'
-  }
-  return trimmed
-}
 
 function formatCommentDate(language: Language, iso: string): string {
   const d = new Date(iso)
@@ -125,9 +119,12 @@ interface FormState {
 export function RemarkThreads({
   submissionId,
   structure,
+  quiet = false,
 }: {
   submissionId: string
   structure: ReviewStructureV1 | null
+  /** The review has come by itself: these are read as quietly. */
+  quiet?: boolean
 }) {
   const language = useLanguage()
   const t = useT()
@@ -154,7 +151,9 @@ export function RemarkThreads({
 
   const [threadsData, setThreadsData] = useState<RemarkThreadsType | null>(null)
   const [loading, setLoading] = useState(true)
-  const [hasError, setHasError] = useState(false)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  // The number of the latest request: an answer to any other is out of date.
+  const latest = useRef(0)
   const [formState, setFormState] = useState<FormState | null>(null)
   const [successNotices, setSuccessNotices] = useState<Record<string, string>>({})
 
@@ -162,42 +161,44 @@ export function RemarkThreads({
   // The remark whose button takes the focus once its form is gone.
   const returnFocusTo = useRef<string | null>(null)
 
+  const read = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const data = await portalApi.remarkThreads(submissionId, quiet)
+      if (request !== latest.current) return
+      setThreadsData(data)
+      setFailure(null)
+    } catch (err) {
+      if (request !== latest.current) return
+      if (!quiet && err instanceof PortalApiError && err.status === 401) return // handled centrally
+      setFailure(failureOf(err, quiet))
+    }
+    setLoading(false)
+  }, [submissionId, quiet])
+
   useEffect(() => {
     if (remarkItems.length === 0) {
       setLoading(false)
       return
     }
-
-    let active = true
+    const requests = latest
     setLoading(true)
-    setHasError(false)
-
-    portalApi
-      .remarkThreads(submissionId)
-      .then((data) => {
-        if (!active) return
-        setThreadsData(data)
-        setLoading(false)
-      })
-      .catch((err) => {
-        if (!active) return
-        if (err instanceof PortalApiError && err.status === 401) {
-          return // handled centrally
-        }
-        setHasError(true)
-        setLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [submissionId, remarkItems.length])
+    setFailure(null)
+    void read()
+    return () => void requests.current++
+  }, [read, remarkItems.length])
+  useReviewWait(failure === 'awaited', read)
+  useOnRecovery(() => {
+    if (failure === 'final') void read()
+  })
 
   // Nothing to show yet, but the page is not whole either (`usePlace`).
   if (remarkItems.length > 0 && loading) return <div data-absent hidden />
 
+  if (failure === 'ended') return <SessionOver />
+
   // If there are no remarks with item_id, or request failed, render nothing
-  if (remarkItems.length === 0 || hasError || loading || !threadsData) {
+  if (remarkItems.length === 0 || failure !== null || loading || !threadsData) {
     return null
   }
 
@@ -380,9 +381,7 @@ export function RemarkThreads({
                     {t(item.sectionKey)}
                   </span>
                 </div>
-                <p className="text-sm font-medium text-ink">
-                  {formatRemarkSnippet(item.what)}
-                </p>
+                <RemarkTitle what={item.what} />
               </div>
 
               {treeNodes.length > 0 && (
